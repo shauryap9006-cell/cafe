@@ -7,19 +7,88 @@
   overflow: hidden;
   background-color: #1a53c4;
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(46, 109, 232, 0.5) 0%, rgba(26, 83, 196, 0) 68%),
-    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+    radial-gradient(circle at 50% 50%, rgba(52, 118, 245, 0.58) 0%, rgba(26, 83, 196, 0) 68%),
+    radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px);
   background-size: 100% 100%, 24px 24px;
   color: #fff;
   font-family: Park, Archivo, system-ui, -apple-system, sans-serif;
-  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.52s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 
 .osgood-loader.is-zoom {
   opacity: 0;
   pointer-events: none;
-  transition-delay: 0.22s;
+  transition-delay: 0.24s;
+}
+
+/* Soft breathing morning oven light behind the spread */
+.ol-aura {
+  position: absolute;
+  width: clamp(320px, 56vmin, 620px);
+  height: clamp(320px, 56vmin, 620px);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 201, 31, 0.22) 0%,
+    rgba(255, 160, 48, 0.08) 38%,
+    rgba(26, 83, 196, 0) 70%
+  );
+  animation: ol-breathe 3.4s ease-in-out infinite;
+  pointer-events: none;
+  will-change: transform, opacity;
+  transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.5s ease;
+}
+
+.osgood-loader.is-ready .ol-aura {
+  animation: none;
+  transform: scale(1.25);
+  opacity: 1;
+}
+
+.osgood-loader.is-zoom .ol-aura {
+  animation: none;
+  transform: scale(3.2);
+  opacity: 0;
+}
+
+/* One-shot subtle celebration ripple when everything finishes loading (no permanent circle) */
+.ol-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: clamp(140px, 24vmin, 260px);
+  height: clamp(140px, 24vmin, 260px);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 201, 31, 0.85);
+  transform: translate(-50%, -50%) scale(0.35);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.osgood-loader.is-ready .ol-burst {
+  animation: ol-ripple 0.9s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Floating golden flour-dust motes drifting upward through the cobalt air */
+.ol-motes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.ol-mote {
+  position: absolute;
+  bottom: -16px;
+  left: var(--mx, 50%);
+  width: var(--ms, 4px);
+  height: var(--ms, 4px);
+  border-radius: 50%;
+  background: var(--mc, rgba(255, 255, 255, 0.55));
+  opacity: 0;
+  animation: ol-drift var(--md, 7s) linear var(--ml, 0s) infinite;
+  will-change: transform, opacity;
 }
 
 /* Full-bleed floating bakery spread — completely borderless RGBA photos from /img/trays.webp */
@@ -40,14 +109,14 @@
   background-color: transparent;
   border: 0;
   box-shadow: none;
-  filter: drop-shadow(0 16px 22px rgba(4, 15, 52, 0.42));
+  filter: drop-shadow(0 16px 24px rgba(4, 15, 52, 0.44));
   transform-origin: center center;
   will-change: transform, opacity;
   contain: layout style;
   opacity: 0;
 }
 
-/* Soft invisible cobalt vignette right behind Osgood so copy stays razor-legible with zero hard box */
+/* Soft cobalt legibility cushion behind Osgood (zero box edge) */
 .ol-cushion {
   position: relative;
   z-index: 2;
@@ -55,7 +124,7 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  padding: clamp(28px, 6vmin, 56px) clamp(36px, 8vmin, 72px);
+  padding: clamp(28px, 6vmin, 56px) clamp(38px, 8vmin, 76px);
   background: radial-gradient(
     ellipse at center,
     rgba(26, 83, 196, 0.92) 0%,
@@ -63,62 +132,101 @@
     rgba(26, 83, 196, 0) 78%
   );
   pointer-events: none;
-  transform: scale(1);
   transition:
     transform 0.72s cubic-bezier(0.62, 0.02, 0.22, 1),
-    opacity 0.42s ease 0.12s;
+    opacity 0.42s ease 0.14s;
   will-change: transform, opacity;
 }
 
 .osgood-loader.is-ready .ol-cushion {
-  transform: scale(1.04);
+  transform: scale(1.06);
 }
 
 .osgood-loader.is-zoom .ol-cushion {
-  transform: scale(1.22);
+  transform: scale(1.3);
   opacity: 0;
 }
 
 .ol-wordmark {
+  display: inline-flex;
+  align-items: baseline;
   font-family: "Bagel Fat One", Park, Archivo, system-ui, sans-serif;
-  font-size: clamp(50px, 10vmin, 104px);
+  font-size: clamp(50px, 10.4vmin, 108px);
   font-weight: 400;
   line-height: 0.92;
   letter-spacing: -0.025em;
   color: #fff;
-  text-shadow: 0 12px 30px rgba(6, 18, 60, 0.38);
+  text-shadow: 0 12px 30px rgba(6, 18, 60, 0.4);
+}
+
+.ol-char {
+  display: inline-block;
+  transform-origin: center bottom;
+  opacity: 0;
+  animation:
+    ol-char-in 0.68s cubic-bezier(0.22, 1.4, 0.36, 1) calc(var(--ci) * 55ms) forwards,
+    ol-char-wave 2.4s ease-in-out calc(0.68s + var(--ci) * 90ms) infinite;
+  will-change: transform, opacity;
+}
+
+.osgood-loader.is-ready .ol-char {
+  opacity: 1;
+  animation: ol-char-hop 0.56s cubic-bezier(0.22, 1.5, 0.36, 1) calc(var(--ci) * 38ms) both;
 }
 
 .ol-tagline {
-  margin-top: 10px;
+  margin-top: 12px;
   font-family: Barlow, Park, Archivo, sans-serif;
   font-size: clamp(12px, 1.55vmin, 14.5px);
   font-weight: 600;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.86);
+  color: rgba(255, 255, 255, 0.88);
+  opacity: 0;
+  animation: ol-fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) 0.28s forwards;
 }
 
-/* Minimal hairline progress bar locked directly beneath the wordmark */
+/* Minimal hairline progress bar with warm traveling shimmer */
 .ol-progress {
+  position: relative;
   margin-top: 18px;
-  width: clamp(104px, 18vmin, 152px);
-  height: 2.5px;
+  width: clamp(112px, 18vmin, 160px);
+  height: 3px;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.22);
   overflow: hidden;
 }
 
 .ol-progress-fill {
+  position: relative;
   width: 100%;
   height: 100%;
   background: #ffc91f;
   transform-origin: left center;
   transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.28s ease;
+  overflow: hidden;
+}
+
+.ol-progress-fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.72) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  transform: translateX(-100%);
+  animation: ol-shimmer 1.35s ease-in-out infinite;
 }
 
 .osgood-loader.is-ready .ol-progress-fill {
   background: #fff;
+}
+
+.osgood-loader.is-ready .ol-progress-fill::after {
+  animation: none;
 }
 
 .ol-status {
@@ -126,7 +234,7 @@
   font-family: Park, Archivo, sans-serif;
   font-size: 13px;
   letter-spacing: 0.02em;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.8);
   font-variant-numeric: tabular-nums;
 }
 
@@ -138,7 +246,7 @@
   z-index: 3;
   font-family: Park, Archivo, sans-serif;
   font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.74);
   text-decoration: underline;
   text-underline-offset: 0.24em;
   cursor: pointer;
@@ -148,7 +256,110 @@
   color: #fff;
 }
 
+@keyframes ol-breathe {
+  0%, 100% {
+    transform: scale(0.94);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes ol-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.35);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(5.4);
+    opacity: 0;
+  }
+}
+
+@keyframes ol-drift {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.7);
+    opacity: 0;
+  }
+  15% {
+    opacity: var(--mo, 0.45);
+  }
+  80% {
+    opacity: var(--mo, 0.35);
+  }
+  100% {
+    transform: translate3d(var(--mx2, 24px), -108vh, 0) scale(1.15);
+    opacity: 0;
+  }
+}
+
+@keyframes ol-char-in {
+  0% {
+    opacity: 0;
+    transform: translateY(28px) scale(0.78) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes ol-char-wave {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+@keyframes ol-char-hop {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  42% {
+    transform: translateY(-10px) scale(1.08);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes ol-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ol-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(120%);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ol-aura,
+  .ol-motes,
+  .ol-burst,
+  .ol-progress-fill::after {
+    display: none;
+  }
+  .ol-char,
+  .ol-tagline {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
   .osgood-loader,
   .ol-cushion,
   .ol-progress-fill {
