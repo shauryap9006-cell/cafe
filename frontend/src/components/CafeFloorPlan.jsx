@@ -59,7 +59,7 @@ const repositionListeners = new Set();
 const notifyHost = () => hostListeners.forEach((fn) => fn());
 const notifyReposition = () => repositionListeners.forEach((fn) => fn());
 
-export function CafeFloorHost({ tables = [] }) {
+export function CafeFloorHost({ tables = [], allowWarmup = true }) {
   const iframeRef = useRef(null);
   const wrapRef = useRef(null);
   const planRef = useRef(null);
@@ -71,11 +71,12 @@ export function CafeFloorHost({ tables = [] }) {
   const [fallbackActive, setFallbackActive] = useState(false);
   const [, bump] = useState(0);
 
-  // Pre-warm immediately after first paint (self-hosted local assets load in ~20ms)
+  // Defer background 3D warm-up until initial preloader finishes so WebGL/Three.js never steals critical load bandwidth
   useEffect(() => {
-    const id = setTimeout(() => setShouldBoot(true), 60);
+    if (!allowWarmup || shouldBoot) return;
+    const id = setTimeout(() => setShouldBoot(true), 250);
     return () => clearTimeout(id);
-  }, []);
+  }, [allowWarmup, shouldBoot]);
 
   // Detect offline CDN / blocked module scripts so ordering is never stuck
   useEffect(() => {

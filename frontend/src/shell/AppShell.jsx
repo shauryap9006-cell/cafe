@@ -1,7 +1,8 @@
-import { useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import { formatMoney } from "../lib/format.js";
 import { actions, getBasketSummary, useStore } from "../store.js";
 import { CafeFloorHost } from "../components/CafeFloorPlan.jsx";
+import { Preloader } from "../components/Preloader.jsx";
 import { AdminView } from "../views/AdminView.jsx";
 import { OrderLookupView } from "../views/OrderLookup.jsx";
 import { PostersView } from "../views/PostersView.jsx";
@@ -20,6 +21,8 @@ export function AppShell() {
   const store = useStore();
   const [view, setView] = useState(readHashView);
   const [trayDrawerSignal, setTrayDrawerSignal] = useState(0);
+  const [preloaderDone, setPreloaderDone] = useState(false);
+  const handlePreloaderDone = useCallback(() => setPreloaderDone(true), []);
 
   useEffect(() => {
     actions.loadMenu();
@@ -101,7 +104,10 @@ export function AppShell() {
         {view === "info" && <ShopInfoView store={store} onGo={go} />}
         {view === "admin" && <AdminView />}
       </div>
-      <CafeFloorHost tables={store.tables} />
+      <CafeFloorHost tables={store.tables} allowWarmup={preloaderDone} />
+      {!preloaderDone && (
+        <Preloader menuStatus={store.menuStatus} view={view} onDone={handlePreloaderDone} />
+      )}
     </div>
   );
 }

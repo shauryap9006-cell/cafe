@@ -132,47 +132,8 @@ export async function getMenuPayload(db, requestedDate = null, nowDate = new Dat
   const dayKeys = days.map((d) => d.key);
   const slotMinutes = getSlotMinutesList(settings);
 
-  // Batch ensure daily rows across all booking-window days in two queries
-  if (dayKeys.length && products.length) {
-    const invP = [];
-    const invD = [];
-    const invC = [];
-    for (const dayKey of dayKeys) {
-      for (const p of products) {
-        invP.push(p.id);
-        invD.push(dayKey);
-        invC.push(p.tray);
-      }
-    }
-    await db.run(
-      `INSERT INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
-       SELECT product_id, pickup_date, capacity, 0, 0
-       FROM UNNEST($1::text[], $2::text[], $3::int[]) AS t(product_id, pickup_date, capacity)
-       ON CONFLICT (product_id, pickup_date) DO NOTHING`,
-      [invP, invD, invC],
-    );
-  }
-  if (dayKeys.length && slotMinutes.length) {
-    const slD = [];
-    const slM = [];
-    const slC = [];
-    for (const dayKey of dayKeys) {
-      for (const m of slotMinutes) {
-        slD.push(dayKey);
-        slM.push(m);
-        slC.push(settings.default_slot_capacity);
-      }
-    }
-    await db.run(
-      `INSERT INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
-       SELECT pickup_date, slot_minute, capacity, 0, 0
-       FROM UNNEST($1::text[], $2::int[], $3::int[]) AS t(pickup_date, slot_minute, capacity)
-       ON CONFLICT (pickup_date, slot_minute) DO NOTHING`,
-      [slD, slM, slC],
-    );
-  }
-
-  const [invRows, slotRows, bookingRows, blockRows] = dayKeys.length
+  // Read existing rows first; only insert missing daily inventory/slot records to avoid redundant DB writes on every GET /api/menu
+  let [invRows, slotRows, bookingRows, blockRows] = dayKeys.length
     ? await Promise.all([
         db.all("SELECT * FROM daily_inventory WHERE pickup_date = ANY($1::text[])", [dayKeys]),
         db.all(
@@ -191,6 +152,62 @@ export async function getMenuPayload(db, requestedDate = null, nowDate = new Dat
         ),
       ])
     : [[], [], [], []];
+
+  if (dayKeys.length && products.length) {
+    const haveInv = new Set(invRows.map((r) => `${r.product_id}|${r.pickup_date}`));
+    const invP = [];
+    const invD = [];
+    const invC = [];
+    for (const dayKey of dayKeys) {
+      for (const p of products) {
+        if (!haveInv.has(`${p.id}|${dayKey}`)) {
+          invP.push(p.id);
+          invD.push(dayKey);
+          invC.push(p.tray);
+        }
+      }
+    }
+    if (invP.length) {
+      await db.run(
+        `INSERT INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
+         SELECT product_id, pickup_date, capacity, 0, 0
+         FROM UNNEST($1::text[], $2::text[], $3::int[]) AS t(product_id, pickup_date, capacity)
+         ON CONFLICT (product_id, pickup_date) DO NOTHING`,
+        [invP, invD, invC],
+      );
+      invRows = await db.all("SELECT * FROM daily_inventory WHERE pickup_date = ANY($1::text[])", [dayKeys]);
+    }
+  }
+  if (dayKeys.length && slotMinutes.length) {
+    const haveSlot = new Set(slotRows.map((r) => `${r.pickup_date}|${r.slot_minute}`));
+    const slD = [];
+    const slM = [];
+    const slC = [];
+    for (const dayKey of dayKeys) {
+      for (const m of slotMinutes) {
+        if (!haveSlot.has(`${dayKey}|${m}`)) {
+          slD.push(dayKey);
+          slM.push(m);
+          slC.push(settings.default_slot_capacity);
+        }
+      }
+    }
+    if (slD.length) {
+      await db.run(
+        `INSERT INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
+         SELECT pickup_date, slot_minute, capacity, 0, 0
+         FROM UNNEST($1::text[], $2::int[], $3::int[]) AS t(pickup_date, slot_minute, capacity)
+         ON CONFLICT (pickup_date, slot_minute) DO NOTHING`,
+        [slD, slM, slC],
+      );
+      slotRows = await db.all(
+        `SELECT * FROM pickup_slots
+         WHERE pickup_date = ANY($1::text[])
+         ORDER BY pickup_date ASC, slot_minute ASC`,
+        [dayKeys],
+      );
+    }
+  }
 
   const availabilityByDay = {};
   for (const day of days) {
