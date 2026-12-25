@@ -23,3 +23,6 @@ Thumbs.db
 
 # Design archives (kept locally, not tracked in git)
 other/
+
+# Vercel local link metadata
+.vercel/

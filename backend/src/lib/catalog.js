@@ -69,47 +69,59 @@ export function parseTable(row) {
   };
 }
 
-export function getSettings(db) {
-  const row = db.prepare("SELECT * FROM shop_settings WHERE id = 1").get();
+export async function getSettings(db) {
+  const row = await db.get("SELECT * FROM shop_settings WHERE id = 1");
   if (!row) throw new Error("shop_settings not seeded.");
   return parseSettings(row);
 }
 
-export function getProducts(db, { activeOnly = true } = {}) {
+export async function getProducts(db, { activeOnly = true } = {}) {
   const rows = activeOnly
-    ? db.prepare("SELECT * FROM products WHERE active = 1 ORDER BY sort_order ASC, id ASC").all()
-    : db.prepare("SELECT * FROM products ORDER BY sort_order ASC, id ASC").all();
+    ? await db.all("SELECT * FROM products WHERE active = 1 ORDER BY sort_order ASC, id ASC")
+    : await db.all("SELECT * FROM products ORDER BY sort_order ASC, id ASC");
   return rows.map(parseProduct);
 }
 
-export function getTables(db, { activeOnly = true } = {}) {
+export async function getTables(db, { activeOnly = true } = {}) {
   const rows = activeOnly
-    ? db.prepare("SELECT * FROM cafe_tables WHERE active = 1 ORDER BY sort_order ASC, id ASC").all()
-    : db.prepare("SELECT * FROM cafe_tables ORDER BY sort_order ASC, id ASC").all();
+    ? await db.all("SELECT * FROM cafe_tables WHERE active = 1 ORDER BY sort_order ASC, id ASC")
+    : await db.all("SELECT * FROM cafe_tables ORDER BY sort_order ASC, id ASC");
   return rows.map(parseTable);
 }
 
-export function ensureDailyRows(db, pickupDate, products, settings) {
-  const insertInv = db.prepare(
-    `INSERT OR IGNORE INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
-     VALUES (?, ?, ?, 0, 0)`,
-  );
-  for (const p of products) {
-    insertInv.run(p.id, pickupDate, p.tray);
+export async function ensureDailyRows(db, pickupDate, products, settings) {
+  if (products.length) {
+    const productIds = products.map((p) => p.id);
+    const dates = products.map(() => pickupDate);
+    const capacities = products.map((p) => p.tray);
+    await db.run(
+      `INSERT INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
+       SELECT product_id, pickup_date, capacity, 0, 0
+       FROM UNNEST($1::text[], $2::text[], $3::int[]) AS t(product_id, pickup_date, capacity)
+       ON CONFLICT (product_id, pickup_date) DO NOTHING`,
+      [productIds, dates, capacities],
+    );
   }
-  const insertSlot = db.prepare(
-    `INSERT OR IGNORE INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
-     VALUES (?, ?, ?, 0, 0)`,
-  );
-  for (const m of getSlotMinutesList(settings)) {
-    insertSlot.run(pickupDate, m, settings.default_slot_capacity);
+  const slotMinutes = getSlotMinutesList(settings);
+  if (slotMinutes.length) {
+    const dates = slotMinutes.map(() => pickupDate);
+    const capacities = slotMinutes.map(() => settings.default_slot_capacity);
+    await db.run(
+      `INSERT INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
+       SELECT pickup_date, slot_minute, capacity, 0, 0
+       FROM UNNEST($1::text[], $2::int[], $3::int[]) AS t(pickup_date, slot_minute, capacity)
+       ON CONFLICT (pickup_date, slot_minute) DO NOTHING`,
+      [dates, slotMinutes, capacities],
+    );
   }
 }
 
-export function getMenuPayload(db, requestedDate = null, nowDate = new Date()) {
-  const settings = getSettings(db);
-  const products = getProducts(db, { activeOnly: true });
-  const tables = getTables(db, { activeOnly: true });
+export async function getMenuPayload(db, requestedDate = null, nowDate = new Date()) {
+  const settings = await getSettings(db);
+  const [products, tables] = await Promise.all([
+    getProducts(db, { activeOnly: true }),
+    getTables(db, { activeOnly: true }),
+  ]);
   const status = getShopStatus(settings, nowDate);
   const days = getPickupDays(settings, nowDate, BOOKING_WINDOW_DAYS);
   const selectedDay =
@@ -117,34 +129,68 @@ export function getMenuPayload(db, requestedDate = null, nowDate = new Date()) {
       ? requestedDate
       : days[0]?.key ?? status.todayKey;
 
-  for (const day of days) {
-    ensureDailyRows(db, day.key, products, settings);
-  }
   const dayKeys = days.map((d) => d.key);
-  const placeholders = dayKeys.map(() => "?").join(",");
+  const slotMinutes = getSlotMinutesList(settings);
 
-  const invRows = dayKeys.length
-    ? db
-        .prepare(`SELECT * FROM daily_inventory WHERE pickup_date IN (${placeholders})`)
-        .all(...dayKeys)
-    : [];
-  const slotRows = dayKeys.length
-    ? db
-        .prepare(
-          `SELECT * FROM pickup_slots WHERE pickup_date IN (${placeholders}) ORDER BY pickup_date ASC, slot_minute ASC`,
-        )
-        .all(...dayKeys)
-    : [];
-  const bookingRows = dayKeys.length
-    ? db
-        .prepare(`SELECT table_id, pickup_date, slot_minute FROM table_bookings WHERE pickup_date IN (${placeholders})`)
-        .all(...dayKeys)
-    : [];
-  const blockRows = dayKeys.length
-    ? db
-        .prepare(`SELECT table_id, pickup_date, slot_minute FROM table_blocks WHERE pickup_date IN (${placeholders})`)
-        .all(...dayKeys)
-    : [];
+  // Batch ensure daily rows across all booking-window days in two queries
+  if (dayKeys.length && products.length) {
+    const invP = [];
+    const invD = [];
+    const invC = [];
+    for (const dayKey of dayKeys) {
+      for (const p of products) {
+        invP.push(p.id);
+        invD.push(dayKey);
+        invC.push(p.tray);
+      }
+    }
+    await db.run(
+      `INSERT INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
+       SELECT product_id, pickup_date, capacity, 0, 0
+       FROM UNNEST($1::text[], $2::text[], $3::int[]) AS t(product_id, pickup_date, capacity)
+       ON CONFLICT (product_id, pickup_date) DO NOTHING`,
+      [invP, invD, invC],
+    );
+  }
+  if (dayKeys.length && slotMinutes.length) {
+    const slD = [];
+    const slM = [];
+    const slC = [];
+    for (const dayKey of dayKeys) {
+      for (const m of slotMinutes) {
+        slD.push(dayKey);
+        slM.push(m);
+        slC.push(settings.default_slot_capacity);
+      }
+    }
+    await db.run(
+      `INSERT INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
+       SELECT pickup_date, slot_minute, capacity, 0, 0
+       FROM UNNEST($1::text[], $2::int[], $3::int[]) AS t(pickup_date, slot_minute, capacity)
+       ON CONFLICT (pickup_date, slot_minute) DO NOTHING`,
+      [slD, slM, slC],
+    );
+  }
+
+  const [invRows, slotRows, bookingRows, blockRows] = dayKeys.length
+    ? await Promise.all([
+        db.all("SELECT * FROM daily_inventory WHERE pickup_date = ANY($1::text[])", [dayKeys]),
+        db.all(
+          `SELECT * FROM pickup_slots
+           WHERE pickup_date = ANY($1::text[])
+           ORDER BY pickup_date ASC, slot_minute ASC`,
+          [dayKeys],
+        ),
+        db.all(
+          "SELECT table_id, pickup_date, slot_minute FROM table_bookings WHERE pickup_date = ANY($1::text[])",
+          [dayKeys],
+        ),
+        db.all(
+          "SELECT table_id, pickup_date, slot_minute FROM table_blocks WHERE pickup_date = ANY($1::text[])",
+          [dayKeys],
+        ),
+      ])
+    : [[], [], [], []];
 
   const availabilityByDay = {};
   for (const day of days) {
@@ -216,23 +262,28 @@ export function getMenuPayload(db, requestedDate = null, nowDate = new Date()) {
     status,
     days,
     selectedDay,
-    slotMinutes: getSlotMinutesList(settings),
+    slotMinutes,
     products,
     tables,
     availability: availabilityByDay,
   };
 }
 
-export function formatOrdersBatch(db, orderRows) {
+export async function formatOrdersBatch(db, orderRows) {
   if (!orderRows.length) return [];
   const orderIds = orderRows.map((r) => r.id);
-  const idPlaceholders = orderIds.map(() => "?").join(",");
-  const itemRows = db
-    .prepare(
+  const tableIds = [...new Set(orderRows.map((r) => r.table_id).filter(Boolean))];
+
+  const [itemRows, tableRows] = await Promise.all([
+    db.all(
       `SELECT order_id, product_id, product_name_snapshot, qty, unit_price_cents, line_total_cents
-       FROM order_items WHERE order_id IN (${idPlaceholders}) ORDER BY order_id ASC, product_id ASC`,
-    )
-    .all(...orderIds);
+       FROM order_items WHERE order_id = ANY($1::int[]) ORDER BY order_id ASC, product_id ASC`,
+      [orderIds],
+    ),
+    tableIds.length
+      ? db.all("SELECT id, label, zone, seats FROM cafe_tables WHERE id = ANY($1::text[])", [tableIds])
+      : Promise.resolve([]),
+  ]);
 
   const itemsByOrder = new Map();
   for (const it of itemRows) {
@@ -244,15 +295,8 @@ export function formatOrdersBatch(db, orderRows) {
     list.push(it);
   }
 
-  const tableIds = [...new Set(orderRows.map((r) => r.table_id).filter(Boolean))];
   const tablesById = new Map();
-  if (tableIds.length) {
-    const tblPlaceholders = tableIds.map(() => "?").join(",");
-    const tableRows = db
-      .prepare(`SELECT id, label, zone, seats FROM cafe_tables WHERE id IN (${tblPlaceholders})`)
-      .all(...tableIds);
-    for (const t of tableRows) tablesById.set(t.id, t);
-  }
+  for (const t of tableRows) tablesById.set(t.id, t);
 
   return orderRows.map((orderRow) => {
     const items = itemsByOrder.get(orderRow.id) || [];
@@ -293,11 +337,12 @@ export function formatOrdersBatch(db, orderRows) {
   });
 }
 
-export function formatOrderRecord(db, orderRow) {
-  return formatOrdersBatch(db, [orderRow])[0];
+export async function formatOrderRecord(db, orderRow) {
+  const rows = await formatOrdersBatch(db, [orderRow]);
+  return rows[0];
 }
 
-export function validateBasketIssues(basket, pickupDate, slotMinute, productsMap, settings, db, existingOrderItemsMap = null) {
+export async function validateBasketIssues(basket, pickupDate, slotMinute, productsMap, settings, db, existingOrderItemsMap = null) {
   const now = getNowInZone(settings.timezone);
   const dayInfo = describeDateKey(pickupDate, now.dateKey);
   const issues = [];
@@ -320,9 +365,10 @@ export function validateBasketIssues(basket, pickupDate, slotMinute, productsMap
       issues.push({ id, code: "day", text: `${p.name} is baked ${dayText}` });
       continue;
     }
-    const inv = db
-      .prepare("SELECT capacity, reserved_count, sold_out FROM daily_inventory WHERE product_id = ? AND pickup_date = ?")
-      .get(id, pickupDate);
+    const inv = await db.get(
+      "SELECT capacity, reserved_count, sold_out FROM daily_inventory WHERE product_id = $1 AND pickup_date = $2",
+      [id, pickupDate],
+    );
     const heldBySelf = existingOrderItemsMap?.[id] ?? 0;
     const available = !inv || inv.sold_out ? 0 : Math.max(0, inv.capacity - inv.reserved_count + heldBySelf);
     if (available === 0) {

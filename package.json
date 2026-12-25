@@ -1,0 +1,19 @@
+{
+  "name": "osgood-bakery",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "npm --prefix frontend run build",
+    "start": "node backend/src/server.js",
+    "seed": "node backend/src/seed.js",
+    "test": "node --test backend/test/api.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@vercel/functions": "^4.0.8",
+    "pg": "^8.23.1"
+  }
+}

@@ -20,8 +20,8 @@ import { transitionOrderStatus } from "../lib/reservations.js";
 import { getNowInZone, getPickupDays, isValidDateKey, safeTimeZone } from "../lib/time.js";
 import { HttpError, readJsonBody } from "../lib/validate.js";
 
-function requireAdmin(db, req) {
-  const user = getAuthenticatedAdmin(db, req);
+async function requireAdmin(db, req) {
+  const user = await getAuthenticatedAdmin(db, req);
   if (!user) throw new HttpError(401, "Sign in required.");
   return user;
 }
@@ -33,11 +33,11 @@ export async function handleAdminLogin(db, req) {
   if (!email || !password) {
     throw new HttpError(400, "Email and password are required.");
   }
-  const user = db.prepare("SELECT * FROM admin_users WHERE email = ?").get(email);
+  const user = await db.get("SELECT * FROM admin_users WHERE email = $1", [email]);
   if (!user || !verifyPassword(password, user.password_hash)) {
     throw new HttpError(401, "Invalid email or password.");
   }
-  const session = createSession(db, user.id);
+  const session = await createSession(db, user.id);
   return {
     status: 200,
     headers: { "Set-Cookie": getSessionCookie(session.token) },
@@ -47,9 +47,9 @@ export async function handleAdminLogin(db, req) {
   };
 }
 
-export function handleAdminLogout(db, req) {
-  const user = getAuthenticatedAdmin(db, req);
-  if (user) destroySession(db, user.tokenHash);
+export async function handleAdminLogout(db, req) {
+  const user = await getAuthenticatedAdmin(db, req);
+  if (user) await destroySession(db, user.tokenHash);
   return {
     status: 200,
     headers: { "Set-Cookie": getClearSessionCookie() },
@@ -57,8 +57,8 @@ export function handleAdminLogout(db, req) {
   };
 }
 
-export function handleAdminMe(db, req) {
-  const user = getAuthenticatedAdmin(db, req);
+export async function handleAdminMe(db, req) {
+  const user = await getAuthenticatedAdmin(db, req);
   if (!user) return { status: 200, body: { user: null } };
   return {
     status: 200,
@@ -66,9 +66,9 @@ export function handleAdminMe(db, req) {
   };
 }
 
-export function handleAdminOverview(db, req, url) {
-  const user = requireAdmin(db, req);
-  const settings = getSettings(db);
+export async function handleAdminOverview(db, req, url) {
+  const user = await requireAdmin(db, req);
+  const settings = await getSettings(db);
   const now = getNowInZone(settings.timezone);
   const days = getPickupDays(settings, new Date(), BOOKING_WINDOW_DAYS);
   const requested = url.searchParams.get("date");
@@ -77,24 +77,47 @@ export function handleAdminOverview(db, req, url) {
     throw new HttpError(400, "Invalid date.");
   }
   const date = !showAll && requested ? requested : days[0]?.key || now.dateKey;
-  const products = getProducts(db, { activeOnly: false });
-  ensureDailyRows(db, date, products.filter((p) => p.active), settings);
+  const products = await getProducts(db, { activeOnly: false });
+  await ensureDailyRows(db, date, products.filter((p) => p.active), settings);
 
-  const orderRows = showAll
-    ? db
-        .prepare(
+  const [orderRows, invRows, slotRows, tables, bookingRows, blockRows] = await Promise.all([
+    showAll
+      ? db.all(
           `SELECT * FROM orders
            ORDER BY pickup_date ASC, slot_minute ASC, created_at DESC`,
         )
-        .all()
-    : db
-        .prepare(
+      : db.all(
           `SELECT * FROM orders
-           WHERE pickup_date = ?
+           WHERE pickup_date = $1
            ORDER BY slot_minute ASC, created_at ASC`,
-        )
-        .all(date);
-  const orders = formatOrdersBatch(db, orderRows);
+          [date],
+        ),
+    db.all(
+      `SELECT product_id, capacity, reserved_count, sold_out
+       FROM daily_inventory WHERE pickup_date = $1 ORDER BY product_id ASC`,
+      [date],
+    ),
+    db.all(
+      `SELECT slot_minute, capacity, reserved_count, is_closed
+       FROM pickup_slots WHERE pickup_date = $1 ORDER BY slot_minute ASC`,
+      [date],
+    ),
+    getTables(db, { activeOnly: false }),
+    db.all(
+      `SELECT tb.table_id, tb.slot_minute, o.public_code, o.customer_name, o.party_size
+       FROM table_bookings tb
+       JOIN orders o ON o.id = tb.order_id
+       WHERE tb.pickup_date = $1`,
+      [date],
+    ),
+    db.all(
+      `SELECT table_id, slot_minute, reason
+       FROM table_blocks WHERE pickup_date = $1`,
+      [date],
+    ),
+  ]);
+
+  const orders = await formatOrdersBatch(db, orderRows);
 
   const prepMap = {};
   let activeOrderCount = 0;
@@ -108,48 +131,20 @@ export function handleAdminOverview(db, req, url) {
     }
   }
 
-  const inventory = db
-    .prepare(
-      `SELECT product_id, capacity, reserved_count, sold_out
-       FROM daily_inventory WHERE pickup_date = ? ORDER BY product_id ASC`,
-    )
-    .all(date)
-    .map((r) => ({
-      productId: r.product_id,
-      capacity: r.capacity,
-      reserved: r.reserved_count,
-      soldOut: Boolean(r.sold_out),
-      remaining: r.sold_out ? 0 : Math.max(0, r.capacity - r.reserved_count),
-    }));
+  const inventory = invRows.map((r) => ({
+    productId: r.product_id,
+    capacity: r.capacity,
+    reserved: r.reserved_count,
+    soldOut: Boolean(r.sold_out),
+    remaining: r.sold_out ? 0 : Math.max(0, r.capacity - r.reserved_count),
+  }));
 
-  const slots = db
-    .prepare(
-      `SELECT slot_minute, capacity, reserved_count, is_closed
-       FROM pickup_slots WHERE pickup_date = ? ORDER BY slot_minute ASC`,
-    )
-    .all(date)
-    .map((r) => ({
-      minute: r.slot_minute,
-      capacity: r.capacity,
-      reserved: r.reserved_count,
-      closed: Boolean(r.is_closed),
-    }));
-
-  const tables = getTables(db, { activeOnly: false });
-  const bookingRows = db
-    .prepare(
-      `SELECT tb.table_id, tb.slot_minute, o.public_code, o.customer_name, o.party_size
-       FROM table_bookings tb
-       JOIN orders o ON o.id = tb.order_id
-       WHERE tb.pickup_date = ?`,
-    )
-    .all(date);
-  const blockRows = db
-    .prepare(
-      `SELECT table_id, slot_minute, reason
-       FROM table_blocks WHERE pickup_date = ?`,
-    )
-    .all(date);
+  const slots = slotRows.map((r) => ({
+    minute: r.slot_minute,
+    capacity: r.capacity,
+    reserved: r.reserved_count,
+    closed: Boolean(r.is_closed),
+  }));
 
   const tableBookingsBySlot = {};
   for (const b of bookingRows) {
@@ -195,42 +190,44 @@ export function handleAdminOverview(db, req, url) {
 }
 
 export async function handleAdminOrderStatus(db, req, code) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
-  const settings = getSettings(db);
-  const products = getProducts(db, { activeOnly: true });
+  const settings = await getSettings(db);
+  const products = await getProducts(db, { activeOnly: true });
 
-  const updated = withTransaction(db, () => {
-    const order = db.prepare("SELECT * FROM orders WHERE public_code = ?").get(code.toUpperCase());
+  const updated = await withTransaction(db, async (tx) => {
+    const order = await tx.get("SELECT * FROM orders WHERE public_code = $1 FOR UPDATE", [code.toUpperCase()]);
     if (!order) throw new HttpError(404, "Order not found.");
-    return transitionOrderStatus(db, order, body.status, settings, products);
+    return transitionOrderStatus(tx, order, body.status, settings, products);
   });
 
-  return { status: 200, body: { order: formatOrderRecord(db, updated) } };
+  return { status: 200, body: { order: await formatOrderRecord(db, updated) } };
 }
 
 export async function handleAdminInventoryUpdate(db, req) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
   const { productId, pickupDate, capacity, soldOut } = body;
   if (!isValidDateKey(pickupDate) || typeof productId !== "string") {
     throw new HttpError(400, "Valid productId and pickupDate are required.");
   }
-  const prod = db.prepare("SELECT id, tray FROM products WHERE id = ?").get(productId);
+  const prod = await db.get("SELECT id, tray FROM products WHERE id = $1", [productId]);
   if (!prod) throw new HttpError(404, "Product not found.");
 
-  const current = db
-    .prepare("SELECT capacity, reserved_count, sold_out FROM daily_inventory WHERE product_id = ? AND pickup_date = ?")
-    .get(productId, pickupDate);
+  const current = await db.get(
+    "SELECT capacity, reserved_count, sold_out FROM daily_inventory WHERE product_id = $1 AND pickup_date = $2",
+    [productId, pickupDate],
+  );
   const nextCap =
     capacity !== undefined ? Math.max(0, Math.min(500, Number(capacity) | 0)) : current?.capacity ?? prod.tray;
   const nextSoldOut = soldOut !== undefined ? (soldOut ? 1 : 0) : current?.sold_out ?? 0;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO daily_inventory (product_id, pickup_date, capacity, reserved_count, sold_out)
-     VALUES (?, ?, ?, 0, ?)
-     ON CONFLICT(product_id, pickup_date) DO UPDATE SET capacity = excluded.capacity, sold_out = excluded.sold_out`,
-  ).run(productId, pickupDate, nextCap, nextSoldOut);
+     VALUES ($1, $2, $3, 0, $4)
+     ON CONFLICT (product_id, pickup_date) DO UPDATE SET capacity = excluded.capacity, sold_out = excluded.sold_out`,
+    [productId, pickupDate, nextCap, nextSoldOut],
+  );
 
   return {
     status: 200,
@@ -245,27 +242,29 @@ export async function handleAdminInventoryUpdate(db, req) {
 }
 
 export async function handleAdminSlotUpdate(db, req) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
   const { pickupDate, slotMinute, capacity, closed } = body;
   if (!isValidDateKey(pickupDate) || !Number.isInteger(slotMinute)) {
     throw new HttpError(400, "Valid pickupDate and slotMinute are required.");
   }
-  const current = db
-    .prepare("SELECT capacity, reserved_count, is_closed FROM pickup_slots WHERE pickup_date = ? AND slot_minute = ?")
-    .get(pickupDate, slotMinute);
-  const settings = getSettings(db);
+  const current = await db.get(
+    "SELECT capacity, reserved_count, is_closed FROM pickup_slots WHERE pickup_date = $1 AND slot_minute = $2",
+    [pickupDate, slotMinute],
+  );
+  const settings = await getSettings(db);
   const nextCap =
     capacity !== undefined
       ? Math.max(0, Math.min(200, Number(capacity) | 0))
       : current?.capacity ?? settings.default_slot_capacity;
   const nextClosed = closed !== undefined ? (closed ? 1 : 0) : current?.is_closed ?? 0;
 
-  db.prepare(
+  await db.run(
     `INSERT INTO pickup_slots (pickup_date, slot_minute, capacity, reserved_count, is_closed)
-     VALUES (?, ?, ?, 0, ?)
-     ON CONFLICT(pickup_date, slot_minute) DO UPDATE SET capacity = excluded.capacity, is_closed = excluded.is_closed`,
-  ).run(pickupDate, slotMinute, nextCap, nextClosed);
+     VALUES ($1, $2, $3, 0, $4)
+     ON CONFLICT (pickup_date, slot_minute) DO UPDATE SET capacity = excluded.capacity, is_closed = excluded.is_closed`,
+    [pickupDate, slotMinute, nextCap, nextClosed],
+  );
 
   return {
     status: 200,
@@ -280,9 +279,9 @@ export async function handleAdminSlotUpdate(db, req) {
 }
 
 export async function handleAdminProductUpdate(db, req, productId) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
-  const prod = db.prepare("SELECT * FROM products WHERE id = ?").get(productId);
+  const prod = await db.get("SELECT * FROM products WHERE id = $1", [productId]);
   if (!prod) throw new HttpError(404, "Product not found.");
 
   const priceCents =
@@ -293,9 +292,10 @@ export async function handleAdminProductUpdate(db, req, productId) {
   const name = body.name !== undefined ? String(body.name).trim().slice(0, 80) || prod.name : prod.name;
   const about = body.about !== undefined ? String(body.about).trim().slice(0, 240) : prod.about;
 
-  db.prepare(
-    "UPDATE products SET name = ?, price_cents = ?, tray = ?, active = ?, about = ? WHERE id = ?",
-  ).run(name, priceCents, tray, active, about, productId);
+  await db.run(
+    "UPDATE products SET name = $1, price_cents = $2, tray = $3, active = $4, about = $5 WHERE id = $6",
+    [name, priceCents, tray, active, about, productId],
+  );
 
   return {
     status: 200,
@@ -304,9 +304,9 @@ export async function handleAdminProductUpdate(db, req, productId) {
 }
 
 export async function handleAdminSettingsUpdate(db, req) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
-  const cur = getSettings(db);
+  const cur = await getSettings(db);
 
   const name = body.name !== undefined ? String(body.name).trim().slice(0, 80) || cur.name : cur.name;
   const tagline = body.tagline !== undefined ? String(body.tagline).trim().slice(0, 180) : cur.tagline;
@@ -323,48 +323,51 @@ export async function handleAdminSettingsUpdate(db, req) {
     ? body.holidays.filter((d) => isValidDateKey(d))
     : cur.holiday_dates;
 
-  db.prepare(
+  await db.run(
     `UPDATE shop_settings
-     SET name = ?, tagline = ?, street = ?, phone = ?, email = ?, timezone = ?,
-         currency = ?, cutoff_min = ?, holiday_dates_json = ?, kitchen_note = ?, updated_at = ?
+     SET name = $1, tagline = $2, street = $3, phone = $4, email = $5, timezone = $6,
+         currency = $7, cutoff_min = $8, holiday_dates_json = $9, kitchen_note = $10, updated_at = $11
      WHERE id = 1`,
-  ).run(
-    name,
-    tagline,
-    street,
-    phone,
-    email,
-    timezone,
-    currency,
-    cutoffMin,
-    JSON.stringify(holidayDates),
-    kitchenNote,
-    new Date().toISOString(),
+    [
+      name,
+      tagline,
+      street,
+      phone,
+      email,
+      timezone,
+      currency,
+      cutoffMin,
+      JSON.stringify(holidayDates),
+      kitchenNote,
+      new Date().toISOString(),
+    ],
   );
 
-  return { status: 200, body: { settings: getSettings(db) } };
+  return { status: 200, body: { settings: await getSettings(db) } };
 }
 
 export async function handleAdminTableBlock(db, req) {
-  requireAdmin(db, req);
+  await requireAdmin(db, req);
   const body = await readJsonBody(req);
   const { tableId, pickupDate, slotMinute, blocked, reason } = body;
   if (!tableId || !isValidDateKey(pickupDate) || !Number.isInteger(slotMinute)) {
     throw new HttpError(400, "Valid tableId, pickupDate, and slotMinute are required.");
   }
-  const table = db.prepare("SELECT id, label FROM cafe_tables WHERE id = ?").get(tableId);
+  const table = await db.get("SELECT id, label FROM cafe_tables WHERE id = $1", [tableId]);
   if (!table) throw new HttpError(404, "Table not found.");
 
   if (blocked) {
-    db.prepare(
+    await db.run(
       `INSERT INTO table_blocks (table_id, pickup_date, slot_minute, reason)
-       VALUES (?, ?, ?, ?)
-       ON CONFLICT(table_id, pickup_date, slot_minute) DO UPDATE SET reason = excluded.reason`,
-    ).run(tableId, pickupDate, slotMinute, String(reason || "Held by baker").slice(0, 80));
+       VALUES ($1, $2, $3, $4)
+       ON CONFLICT (table_id, pickup_date, slot_minute) DO UPDATE SET reason = excluded.reason`,
+      [tableId, pickupDate, slotMinute, String(reason || "Held by baker").slice(0, 80)],
+    );
   } else {
-    db.prepare(
-      "DELETE FROM table_blocks WHERE table_id = ? AND pickup_date = ? AND slot_minute = ?",
-    ).run(tableId, pickupDate, slotMinute);
+    await db.run(
+      "DELETE FROM table_blocks WHERE table_id = $1 AND pickup_date = $2 AND slot_minute = $3",
+      [tableId, pickupDate, slotMinute],
+    );
   }
   return { status: 200, body: { ok: true, tableId, pickupDate, slotMinute, blocked: Boolean(blocked) } };
 }

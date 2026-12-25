@@ -2,7 +2,7 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { openDatabase } from "./db.js";
+import { initSchema, openDatabase } from "./db.js";
 import { seedDatabase } from "./seed.js";
 import { handleGetMenu } from "./routes/menu.js";
 import {
@@ -116,15 +116,16 @@ function serveStatic(res, reqPath) {
   return true;
 }
 
-export function createAppServer({ db, quiet = false } = {}) {
+export function createRequestHandler({ db, quiet = false } = {}) {
   const loginLimiter = createRateLimiter(15, 15 * 60 * 1000);
   const orderLimiter = createRateLimiter(60, 10 * 60 * 1000);
 
-  return http.createServer(async (req, res) => {
+  return async function handleRequest(req, res) {
     const url = new URL(req.url || "/", `http://${req.headers.host || "127.0.0.1"}`);
     const pathname = url.pathname;
     const method = req.method || "GET";
-    const ip = req.socket?.remoteAddress || "local";
+    const forwarded = req.headers["x-forwarded-for"];
+    const ip = (typeof forwarded === "string" ? forwarded.split(",")[0].trim() : null) || req.socket?.remoteAddress || "local";
 
     try {
       // API routes
@@ -133,7 +134,7 @@ export function createAppServer({ db, quiet = false } = {}) {
           return sendJson(res, 200, { ok: true, time: new Date().toISOString() });
         }
         if (method === "GET" && pathname === "/api/menu") {
-          const out = handleGetMenu(db, url);
+          const out = await handleGetMenu(db, url);
           return sendJson(res, out.status, out.body);
         }
         if (method === "POST" && pathname === "/api/orders") {
@@ -150,7 +151,7 @@ export function createAppServer({ db, quiet = false } = {}) {
         const orderMatch = pathname.match(/^\/api\/orders\/([A-Za-z0-9-]+)$/);
         if (orderMatch) {
           if (method === "GET") {
-            const out = handleGetOrder(db, orderMatch[1], url);
+            const out = await handleGetOrder(db, orderMatch[1], url);
             return sendJson(res, out.status, out.body);
           }
           if (method === "PATCH") {
@@ -176,15 +177,15 @@ export function createAppServer({ db, quiet = false } = {}) {
           return sendJson(res, out.status, out.body, out.headers);
         }
         if (method === "POST" && pathname === "/api/admin/logout") {
-          const out = handleAdminLogout(db, req);
+          const out = await handleAdminLogout(db, req);
           return sendJson(res, out.status, out.body, out.headers);
         }
         if (method === "GET" && pathname === "/api/admin/me") {
-          const out = handleAdminMe(db, req);
+          const out = await handleAdminMe(db, req);
           return sendJson(res, out.status, out.body);
         }
         if (method === "GET" && pathname === "/api/admin/overview") {
-          const out = handleAdminOverview(db, req, url);
+          const out = await handleAdminOverview(db, req, url);
           return sendJson(res, out.status, out.body);
         }
         const adminOrderMatch = pathname.match(/^\/api\/admin\/orders\/([A-Za-z0-9-]+)\/status$/);
@@ -234,7 +235,11 @@ export function createAppServer({ db, quiet = false } = {}) {
       if (!quiet) console.error("Unhandled error:", err);
       return sendJson(res, 500, { error: "Internal server error." });
     }
-  });
+  };
+}
+
+export function createAppServer({ db, quiet = false } = {}) {
+  return http.createServer(createRequestHandler({ db, quiet }));
 }
 
 // Start standalone when executed directly
@@ -242,7 +247,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const port = Number(process.env.PORT || 4000);
   const host = process.env.HOST || "127.0.0.1";
   const db = openDatabase();
-  seedDatabase(db);
+  await initSchema(db);
+  await seedDatabase(db);
   const server = createAppServer({ db });
   server.listen(port, host, () => {
     console.log(`Osgood Bakery API listening at http://${host}:${port}`);

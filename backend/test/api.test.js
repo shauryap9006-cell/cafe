@@ -1,12 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase } from "../src/db.js";
+import { initSchema, openDatabase } from "../src/db.js";
 import { seedDatabase } from "../src/seed.js";
 import { createAppServer } from "../src/server.js";
 
+const TEST_DB_URL = process.env.TEST_DATABASE_URL || process.env.DATABASE_URL || "";
+const skipReason = TEST_DB_URL
+  ? false
+  : "Set TEST_DATABASE_URL (or DATABASE_URL) to a Postgres test database to run backend API tests.";
+
+async function resetTables(db) {
+  await db.exec(
+    "TRUNCATE TABLE table_bookings, table_blocks, order_items, orders, daily_inventory, pickup_slots, sessions, admin_users, cafe_tables, products, shop_settings RESTART IDENTITY CASCADE",
+  );
+}
+
 async function startTestServer() {
-  const db = openDatabase(":memory:");
-  seedDatabase(db, {
+  const db = openDatabase(TEST_DB_URL);
+  await initSchema(db);
+  await resetTables(db);
+  await seedDatabase(db, {
     adminEmail: "admin@test.local",
     adminPassword: "test-password-123",
     quiet: true,
@@ -21,8 +34,8 @@ async function startTestServer() {
     baseUrl,
     close: () =>
       new Promise((resolve) => {
-        server.close(() => {
-          db.close();
+        server.close(async () => {
+          await db.close();
           resolve();
         });
       }),
@@ -41,7 +54,7 @@ async function jsonFetch(url, opts = {}) {
   return { status: res.status, headers: res.headers, data };
 }
 
-test("menu endpoint returns seeded catalog and live availability", async () => {
+test("menu endpoint returns seeded catalog and live availability", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const { status, data } = await jsonFetch(`${ctx.baseUrl}/api/menu`);
@@ -54,12 +67,12 @@ test("menu endpoint returns seeded catalog and live availability", async () => {
   }
 });
 
-test("order creation, idempotency, lookup, edit, cancel, and restore flow", async () => {
+test("order creation, idempotency, lookup, edit, cancel, and restore flow", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const menu = (await jsonFetch(`${ctx.baseUrl}/api/menu`)).data;
     const day = menu.days[0].key;
-    const slot = 660; // 11:00 AM — after all bread/pastry out times
+    const slot = 660;
     const initialCountry = menu.availability[day].products.country.remaining;
 
     const payload = {
@@ -84,7 +97,6 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
     const code = created.data.order.no;
     const token = created.data.lookupToken;
 
-    // Idempotent replay returns same order without double-reserving
     const replay = await jsonFetch(`${ctx.baseUrl}/api/orders`, {
       method: "POST",
       body: JSON.stringify(payload),
@@ -95,7 +107,6 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
     const afterCreate = (await jsonFetch(`${ctx.baseUrl}/api/menu?date=${day}`)).data;
     assert.equal(afterCreate.availability[day].products.country.remaining, initialCountry - 2);
 
-    // Lookup rejects missing credentials and accepts code + phone
     const denied = await jsonFetch(`${ctx.baseUrl}/api/orders/${code}`);
     assert.equal(denied.status, 403);
     const lookup = await jsonFetch(`${ctx.baseUrl}/api/orders/lookup`, {
@@ -105,7 +116,6 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
     assert.equal(lookup.status, 200);
     assert.equal(lookup.data.order.name, "Maya Patel");
 
-    // Edit reduces country loaves from 2 -> 1 and releases 1 loaf
     const updated = await jsonFetch(`${ctx.baseUrl}/api/orders/${code}`, {
       method: "PATCH",
       body: JSON.stringify({
@@ -122,7 +132,6 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
     const afterEdit = (await jsonFetch(`${ctx.baseUrl}/api/menu?date=${day}`)).data;
     assert.equal(afterEdit.availability[day].products.country.remaining, initialCountry - 1);
 
-    // Cancel restores stock
     const cancelled = await jsonFetch(`${ctx.baseUrl}/api/orders/${code}/cancel`, {
       method: "POST",
       body: JSON.stringify({ token }),
@@ -132,7 +141,6 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
     const afterCancel = (await jsonFetch(`${ctx.baseUrl}/api/menu?date=${day}`)).data;
     assert.equal(afterCancel.availability[day].products.country.remaining, initialCountry);
 
-    // Restore re-reserves stock
     const restored = await jsonFetch(`${ctx.baseUrl}/api/orders/${code}/restore`, {
       method: "POST",
       body: JSON.stringify({ token }),
@@ -146,16 +154,16 @@ test("order creation, idempotency, lookup, edit, cancel, and restore flow", asyn
   }
 });
 
-test("atomic reservation prevents overselling inventory and pickup slots", async () => {
+test("atomic reservation prevents overselling inventory and pickup slots", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const menu = (await jsonFetch(`${ctx.baseUrl}/api/menu`)).data;
     const day = menu.days[0].key;
 
-    // Limit country loaves to 3 via DB for crisp oversell test
-    ctx.db
-      .prepare("UPDATE daily_inventory SET capacity = 3, reserved_count = 0 WHERE product_id = 'country' AND pickup_date = ?")
-      .run(day);
+    await ctx.db.run(
+      "UPDATE daily_inventory SET capacity = 3, reserved_count = 0 WHERE product_id = 'country' AND pickup_date = $1",
+      [day],
+    );
 
     const results = await Promise.all([
       jsonFetch(`${ctx.baseUrl}/api/orders`, {
@@ -177,7 +185,7 @@ test("atomic reservation prevents overselling inventory and pickup slots", async
   }
 });
 
-test("admin login, overview, prep totals, sold-out override, and status workflow", async () => {
+test("admin login, overview, prep totals, sold-out override, and status workflow", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const unauth = await jsonFetch(`${ctx.baseUrl}/api/admin/overview`);
@@ -233,14 +241,13 @@ test("admin login, overview, prep totals, sold-out override, and status workflow
   }
 });
 
-test("dine-in seating prevents double-booking, enforces capacity, frees on cancel, and supports admin block", async () => {
+test("dine-in seating prevents double-booking, enforces capacity, frees on cancel, and supports admin block", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const menu = (await jsonFetch(`${ctx.baseUrl}/api/menu`)).data;
     const day = menu.days[0].key;
     assert.equal(menu.tables.length, 14);
 
-    // Reject party too big for 2-seat window table
     const tooBig = await jsonFetch(`${ctx.baseUrl}/api/orders`, {
       method: "POST",
       body: JSON.stringify({
@@ -256,7 +263,6 @@ test("dine-in seating prevents double-booking, enforces capacity, frees on cance
     });
     assert.equal(tooBig.status, 400);
 
-    // Two simultaneous requests for W1 at the exact same slot: exactly one succeeds (201) and one gets 409
     const race = await Promise.all([
       jsonFetch(`${ctx.baseUrl}/api/orders`, {
         method: "POST",
@@ -289,11 +295,9 @@ test("dine-in seating prevents double-booking, enforces capacity, frees on cance
     const winner = race.find((r) => r.status === 201).data;
     assert.equal(winner.order.tableLabel, "Window 1");
 
-    // Verify menu marks W1 booked
     const midMenu = (await jsonFetch(`${ctx.baseUrl}/api/menu?date=${day}`)).data;
     assert.ok(midMenu.availability[day].bookedTables[660].includes("W1"));
 
-    // Cancel frees W1
     const cancelRes = await jsonFetch(`${ctx.baseUrl}/api/orders/${winner.order.no}/cancel`, {
       method: "POST",
       body: JSON.stringify({ token: winner.lookupToken }),
@@ -302,7 +306,6 @@ test("dine-in seating prevents double-booking, enforces capacity, frees on cance
     const afterCancel = (await jsonFetch(`${ctx.baseUrl}/api/menu?date=${day}`)).data;
     assert.ok(!(afterCancel.availability[day].bookedTables[660] || []).includes("W1"));
 
-    // Admin hold blocks G2 library 8-seat table
     const login = await jsonFetch(`${ctx.baseUrl}/api/admin/login`, {
       method: "POST",
       body: JSON.stringify({ email: "admin@test.local", password: "test-password-123" }),
@@ -333,7 +336,7 @@ test("dine-in seating prevents double-booking, enforces capacity, frees on cance
   }
 });
 
-test("admin restore enforces stock, slot, table-block, and status transition guards", async () => {
+test("admin restore enforces stock, slot, table-block, and status transition guards", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const login = await jsonFetch(`${ctx.baseUrl}/api/admin/login`, {
@@ -344,7 +347,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
     const menu = (await jsonFetch(`${ctx.baseUrl}/api/menu`)).data;
     const day = menu.days[0].key;
 
-    // Create dine-in order on T1
     const created = await jsonFetch(`${ctx.baseUrl}/api/orders`, {
       method: "POST",
       body: JSON.stringify({
@@ -361,7 +363,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
     assert.equal(created.status, 201);
     const code = created.data.order.no;
 
-    // Cancel via admin
     const cancelled = await jsonFetch(`${ctx.baseUrl}/api/admin/orders/${code}/status`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -369,7 +370,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
     });
     assert.equal(cancelled.status, 200);
 
-    // Direct cancelled -> picked_up rejected
     const skip = await jsonFetch(`${ctx.baseUrl}/api/admin/orders/${code}/status`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -377,7 +377,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
     });
     assert.equal(skip.status, 409);
 
-    // Block sold-out restore
     await jsonFetch(`${ctx.baseUrl}/api/admin/inventory`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -395,7 +394,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
       body: JSON.stringify({ productId: "baguette", pickupDate: day, soldOut: false }),
     });
 
-    // Block closed-slot restore
     await jsonFetch(`${ctx.baseUrl}/api/admin/slots`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -413,7 +411,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
       body: JSON.stringify({ pickupDate: day, slotMinute: 660, closed: false }),
     });
 
-    // Block held-table restore
     await jsonFetch(`${ctx.baseUrl}/api/admin/tables/block`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -431,7 +428,6 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
       body: JSON.stringify({ tableId: "T1", pickupDate: day, slotMinute: 660, blocked: false }),
     });
 
-    // Clean restore succeeds once guards pass
     const okRestore = await jsonFetch(`${ctx.baseUrl}/api/admin/orders/${code}/status`, {
       method: "PATCH",
       headers: { Cookie: cookie },
@@ -444,7 +440,7 @@ test("admin restore enforces stock, slot, table-block, and status transition gua
   }
 });
 
-test("rejects unknown fulfillmentType, dates outside booking window, and sets security headers", async () => {
+test("rejects unknown fulfillmentType, dates outside booking window, and sets security headers", { skip: skipReason }, async () => {
   const ctx = await startTestServer();
   try {
     const menu = (await jsonFetch(`${ctx.baseUrl}/api/menu`)).data;

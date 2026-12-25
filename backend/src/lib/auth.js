@@ -48,50 +48,51 @@ export function parseCookies(header) {
   return out;
 }
 
-export function createSession(db, userId) {
+export async function createSession(db, userId) {
   const token = generateToken();
   const now = new Date();
   const expiresAt = new Date(now.getTime() + SESSION_TTL_MS).toISOString();
-  db.prepare(
-    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)",
-  ).run(hashToken(token), userId, expiresAt, now.toISOString());
+  await db.run(
+    "INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES ($1, $2, $3, $4)",
+    [hashToken(token), userId, expiresAt, now.toISOString()],
+  );
   return { token, expiresAt };
 }
 
 export function getSessionCookie(token, maxAgeSeconds = Math.floor(SESSION_TTL_MS / 1000)) {
-  const secure = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
+  const secure = process.env.COOKIE_SECURE === "true" || process.env.VERCEL === "1" ? "; Secure" : "";
   return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAgeSeconds}${secure}`;
 }
 
 export function getClearSessionCookie() {
-  return `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0`;
+  const secure = process.env.COOKIE_SECURE === "true" || process.env.VERCEL === "1" ? "; Secure" : "";
+  return `${SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0${secure}`;
 }
 
-export function getAuthenticatedAdmin(db, req) {
+export async function getAuthenticatedAdmin(db, req) {
   const cookies = parseCookies(req.headers.cookie);
   const auth = req.headers.authorization;
   const bearer = auth?.startsWith("Bearer ") ? auth.slice(7).trim() : null;
   const token = bearer || cookies[SESSION_COOKIE];
   if (!token) return null;
 
-  const row = db
-    .prepare(
-      `SELECT u.id, u.email, u.name, u.role, s.expires_at, s.token_hash
-       FROM sessions s
-       JOIN admin_users u ON u.id = s.user_id
-       WHERE s.token_hash = ?`,
-    )
-    .get(hashToken(token));
+  const row = await db.get(
+    `SELECT u.id, u.email, u.name, u.role, s.expires_at, s.token_hash
+     FROM sessions s
+     JOIN admin_users u ON u.id = s.user_id
+     WHERE s.token_hash = $1`,
+    [hashToken(token)],
+  );
 
   if (!row) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
-    db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(row.token_hash);
+    await db.run("DELETE FROM sessions WHERE token_hash = $1", [row.token_hash]);
     return null;
   }
   return { id: row.id, email: row.email, name: row.name, role: row.role, tokenHash: row.token_hash };
 }
 
-export function destroySession(db, tokenHash) {
+export async function destroySession(db, tokenHash) {
   if (!tokenHash) return;
-  db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(tokenHash);
+  await db.run("DELETE FROM sessions WHERE token_hash = $1", [tokenHash]);
 }

@@ -10,6 +10,32 @@ export class HttpError extends Error {
 }
 
 export async function readJsonBody(req, maxBytes = 64 * 1024) {
+  if (req.body !== undefined) {
+    if (Buffer.isBuffer(req.body)) {
+      if (req.body.length > maxBytes) throw new HttpError(413, "Request body too large.");
+      if (!req.body.length) return {};
+      try {
+        return JSON.parse(req.body.toString("utf8"));
+      } catch {
+        throw new HttpError(400, "Invalid JSON payload.");
+      }
+    }
+    if (typeof req.body === "string") {
+      if (Buffer.byteLength(req.body, "utf8") > maxBytes) {
+        throw new HttpError(413, "Request body too large.");
+      }
+      if (!req.body) return {};
+      try {
+        return JSON.parse(req.body);
+      } catch {
+        throw new HttpError(400, "Invalid JSON payload.");
+      }
+    }
+    if (typeof req.body === "object" && req.body !== null) {
+      return req.body;
+    }
+    return {};
+  }
   const chunks = [];
   let total = 0;
   for await (const chunk of req) {

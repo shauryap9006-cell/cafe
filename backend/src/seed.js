@@ -1,6 +1,6 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { openDatabase, withTransaction } from "./db.js";
+import { initSchema, openDatabase, withTransaction } from "./db.js";
 import { hashPassword } from "./lib/auth.js";
 import { BOOKING_WINDOW_DAYS, ensureDailyRows, getProducts, getSettings } from "./lib/catalog.js";
 import { getPickupDays } from "./lib/time.js";
@@ -47,7 +47,7 @@ export const SEED_TABLES = [
   { id: "P2", label: "Patio 2", zone: "patio", seats: 4, sort: 14, note: "Shaded garden umbrella table surrounded by olive pots." },
 ];
 
-export function seedDatabase(db, { adminEmail, adminPassword, quiet = false } = {}) {
+export async function seedDatabase(db, { adminEmail, adminPassword, quiet = false } = {}) {
   const nowIso = new Date().toISOString();
   const tz = process.env.SHOP_TIMEZONE || "America/New_York";
   const email = (adminEmail || process.env.ADMIN_EMAIL || "baker@osgood.local").toLowerCase();
@@ -56,78 +56,88 @@ export function seedDatabase(db, { adminEmail, adminPassword, quiet = false } = 
   }
   const password = adminPassword || process.env.ADMIN_PASSWORD || "osgood-bake-123";
 
-  withTransaction(db, () => {
-    db.prepare(
-      `INSERT OR IGNORE INTO shop_settings
+  await withTransaction(db, async (tx) => {
+    await tx.run(
+      `INSERT INTO shop_settings
        (id, name, tagline, street, phone, email, timezone, currency, open_min, close_min,
         slot_interval_min, default_slot_capacity, closed_weekdays_json, holiday_dates_json,
         cutoff_min, max_per_item, kitchen_note, updated_at)
-       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      "Osgood Bakery",
-      "Small-batch sourdough, laminated pastry, and whole cakes baked daily.",
-      "",
-      "",
-      "",
-      tz,
-      "USD",
-      420,
-      840,
-      30,
-      6,
-      JSON.stringify([1]),
-      JSON.stringify([]),
-      960,
-      12,
-      "It\u2019s all one kitchen, so traces of everything travel.",
-      nowIso,
+       VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+       ON CONFLICT (id) DO NOTHING`,
+      [
+        "Osgood Bakery",
+        "Small-batch sourdough, laminated pastry, and whole cakes baked daily.",
+        "",
+        "",
+        "",
+        tz,
+        "USD",
+        420,
+        840,
+        30,
+        6,
+        JSON.stringify([1]),
+        JSON.stringify([]),
+        960,
+        12,
+        "It\u2019s all one kitchen, so traces of everything travel.",
+        nowIso,
+      ],
     );
 
-    const insertProd = db.prepare(
-      `INSERT OR IGNORE INTO products
-       (id, group_id, sort_order, name, plural, singular_a, price_cents, days_json, out_times_json,
-        tray, cool, notice_days, size, keeps, about, contains_json, width_cm, height_cm, active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    );
     for (const p of SEED_PRODUCTS) {
-      insertProd.run(
-        p.id, p.group, p.sort, p.name, p.plural, p.a, p.price,
-        JSON.stringify(p.days), JSON.stringify(p.out), p.tray, p.cool,
-        p.notice, p.size, p.keeps, p.about, JSON.stringify(p.contains), p.w, p.h,
+      await tx.run(
+        `INSERT INTO products
+         (id, group_id, sort_order, name, plural, singular_a, price_cents, days_json, out_times_json,
+          tray, cool, notice_days, size, keeps, about, contains_json, width_cm, height_cm, active)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, 1)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          p.id, p.group, p.sort, p.name, p.plural, p.a, p.price,
+          JSON.stringify(p.days), JSON.stringify(p.out), p.tray, p.cool,
+          p.notice, p.size, p.keeps, p.about, JSON.stringify(p.contains), p.w, p.h,
+        ],
       );
     }
 
-    const insertTable = db.prepare(
-      `INSERT OR IGNORE INTO cafe_tables
-       (id, label, zone, seats, note, sort_order, active)
-       VALUES (?, ?, ?, ?, ?, ?, 1)`,
-    );
     for (const t of SEED_TABLES) {
-      insertTable.run(t.id, t.label, t.zone, t.seats, t.note, t.sort);
+      await tx.run(
+        `INSERT INTO cafe_tables
+         (id, label, zone, seats, note, sort_order, active)
+         VALUES ($1, $2, $3, $4, $5, $6, 1)
+         ON CONFLICT (id) DO NOTHING`,
+        [t.id, t.label, t.zone, t.seats, t.note, t.sort],
+      );
     }
 
-    const existingAdmin = db.prepare("SELECT id FROM admin_users WHERE email = ?").get(email);
+    const existingAdmin = await tx.get("SELECT id FROM admin_users WHERE email = $1", [email]);
     if (!existingAdmin) {
-      db.prepare(
+      await tx.run(
         `INSERT INTO admin_users (email, name, password_hash, role, created_at)
-         VALUES (?, ?, ?, 'owner', ?)`,
-      ).run(email, "Head Baker", hashPassword(password), nowIso);
+         VALUES ($1, $2, $3, 'owner', $4)
+         ON CONFLICT (email) DO NOTHING`,
+        [email, "Head Baker", hashPassword(password), nowIso],
+      );
       if (!quiet) {
         console.log(`Seeded admin account: ${email} (password from ${process.env.ADMIN_PASSWORD ? "ADMIN_PASSWORD env" : "default 'osgood-bake-123' — change in production!"})`);
       }
     }
 
-    const settings = getSettings(db);
-    const products = getProducts(db, { activeOnly: true });
+    const settings = await getSettings(tx);
+    const products = await getProducts(tx, { activeOnly: true });
     for (const day of getPickupDays(settings, new Date(), BOOKING_WINDOW_DAYS)) {
-      ensureDailyRows(db, day.key, products, settings);
+      await ensureDailyRows(tx, day.key, products, settings);
     }
   });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const db = openDatabase();
-  seedDatabase(db);
-  console.log("Database seeded successfully.");
-  db.close();
+  try {
+    await initSchema(db);
+    await seedDatabase(db);
+    console.log("Database seeded successfully.");
+  } finally {
+    await db.close();
+  }
 }
