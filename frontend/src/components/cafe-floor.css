@@ -1,0 +1,335 @@
+/* Embedded 3D Café Floor Plan Bridge + Soft Harmonized Modal & Editorial Fulfillment Controls */
+
+.cafe-wrap {
+  --cf-frame-border: rgba(74, 46, 61, 0.14);
+  display: grid;
+  gap: 10px;
+}
+
+.cafe-wrap.theme-slip {
+  --cf-frame-border: #1b3bc2;
+}
+
+.cafe3d-shell {
+  position: relative;
+  width: 100%;
+  height: clamp(540px, 72dvh, 760px);
+  border-radius: 16px;
+  border: 1.5px solid var(--cf-frame-border);
+  overflow: hidden;
+  background: linear-gradient(180deg, #ffdcc4 0%, #f9bccb 48%, #b9aae9 100%);
+  box-shadow: 0 12px 32px rgba(74, 46, 61, 0.12);
+}
+
+.theme-slip .cafe3d-shell {
+  border-radius: 0;
+  border: 1.5px solid #1b3bc2;
+  box-shadow: none;
+}
+
+.cafe3d-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+
+/* Offline / WebGL Fallback table picker */
+.cafe-fallback {
+  height: 100%;
+  overflow-y: auto;
+  padding: 24px;
+  display: grid;
+  align-content: start;
+  gap: 16px;
+  background: #fff7f2;
+  color: #4a2e3d;
+  font-family: Archivo, system-ui, sans-serif;
+}
+
+.cafe-fallback-note {
+  font-size: 14px;
+  font-weight: 600;
+  color: #7c5669;
+}
+
+.cafe-fallback-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.cafe-fb-btn {
+  display: grid;
+  gap: 3px;
+  padding: 12px 14px;
+  text-align: left;
+  border-radius: 12px;
+  border: 1.5px solid rgba(74, 46, 61, 0.18);
+  background: #fff;
+  color: #4a2e3d;
+  transition: border-color 0.12s, background-color 0.12s;
+}
+
+.cafe-fb-btn:hover:not(:disabled) {
+  border-color: #d95a83;
+  background: #fff0f5;
+}
+
+.cafe-fb-btn.is-sel {
+  background: #e95b88;
+  border-color: #e95b88;
+  color: #fff;
+}
+
+.cafe-fb-btn.is-busy {
+  opacity: 0.45;
+}
+
+.cafe-fb-btn.is-held {
+  background: #fff4df;
+  border-color: #e8a73a;
+}
+
+.cafe-fb-btn b {
+  font-size: 15px;
+}
+
+.cafe-fb-btn span {
+  font-size: 12.5px;
+  opacity: 0.8;
+}
+
+.cafe-fb-btn em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+/* Modal overlay harmonized with the pastel warm interior of the 3D café */
+.seat-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(45, 29, 38, 0.62);
+  backdrop-filter: blur(8px);
+  display: grid;
+  place-items: center;
+  padding: 14px;
+  overflow-y: auto;
+}
+
+.seat-modal {
+  width: min(1240px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  border-radius: 22px;
+  padding: 18px 22px 20px;
+  display: grid;
+  gap: 12px;
+  background: #fff7f2;
+  color: #4a2e3d;
+  font-family: Archivo, system-ui, sans-serif;
+  border: 1.5px solid rgba(74, 46, 61, 0.14);
+  box-shadow: 0 32px 76px rgba(45, 24, 36, 0.34);
+}
+
+.seat-modal-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.seat-modal-head h2 {
+  font-family: Park, Archivo, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #4a2e3d;
+}
+
+.seat-modal-sub {
+  font-size: 13.5px;
+  color: #826174;
+  margin-top: 3px;
+}
+
+.guest-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.guest-pills .time-label {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #826174;
+  margin-right: 6px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.guest-pills button {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(74, 46, 61, 0.16);
+  background: rgba(255, 255, 255, 0.72);
+  color: #4a2e3d;
+  font-weight: 600;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  transition: background-color 0.12s, color 0.12s, border-color 0.12s;
+}
+
+.guest-pills button:hover:not(:disabled) {
+  background: #ffe3ec;
+}
+
+.guest-pills button[aria-pressed="true"] {
+  background: #ff7fa6;
+  color: #fff;
+  border-color: #ff7fa6;
+}
+
+.modal-action-btn {
+  padding: 7px 16px;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 13.5px;
+  border: 1px solid rgba(74, 46, 61, 0.2);
+  background: #fff;
+  color: #4a2e3d;
+  transition: background-color 0.12s, color 0.12s;
+}
+
+.modal-action-btn:hover {
+  background: #4a2e3d;
+  color: #fff;
+  border-color: #4a2e3d;
+}
+
+/* Native-craft Fulfillment Controls (zero dashed boxes, zero SaaS rectangles) */
+.fulfill-block {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.fulfill-row {
+  display: flex;
+  align-items: baseline;
+  gap: 18px;
+}
+
+/* Trays: calm bottom-rule editorial tabs matching Name/Phone */
+.fulfill-block.is-trays {
+  padding-top: 4px;
+  border-bottom: 1.5px solid #0e2f7d33;
+  padding-bottom: 10px;
+}
+
+.fulfill-block.is-trays .fulfill-row button {
+  padding: 4px 0 3px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #5c71a6;
+  border-bottom: 2.5px solid transparent;
+  transition: color 0.12s, border-color 0.12s;
+}
+
+.fulfill-block.is-trays .fulfill-row button[aria-pressed="true"] {
+  color: #0e2f7d;
+  border-bottom-color: #0e2f7d;
+}
+
+.fulfill-block.is-trays .seat-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 14.5px;
+  color: #0e2f7d;
+}
+
+.fulfill-block.is-trays .seat-line button {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.18em;
+  white-space: nowrap;
+}
+
+.fulfill-block.is-trays .table-notice {
+  margin-top: 6px;
+  font-size: 13px;
+  color: #c6241d;
+  line-height: 1.28;
+}
+
+/* Posters: bold typographic row matching Thu 24 / 7:00 rhythm */
+.fulfill-block.is-posters {
+  width: 94%;
+  max-width: 540px;
+  margin-top: 4px;
+}
+
+.fulfill-block.is-posters .fulfill-row {
+  gap: 6px;
+  margin-left: -10px;
+}
+
+.fulfill-block.is-posters .fulfill-row button {
+  padding: 5px 10px 6px;
+  font-family: Barlow, sans-serif;
+  font-weight: 600;
+  font-size: 20px;
+  color: #1a1418;
+}
+
+.fulfill-block.is-posters .fulfill-row button:hover:not([aria-pressed="true"]) {
+  background: #e4e5fb;
+}
+
+.fulfill-block.is-posters .fulfill-row button[aria-pressed="true"] {
+  background: #1a1418;
+  color: #fff;
+}
+
+.fulfill-block.is-posters .seat-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 14px;
+  margin-top: 6px;
+  font-family: Barlow, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  color: #1a1418;
+}
+
+.fulfill-block.is-posters .seat-line button {
+  font-weight: 600;
+  color: #2a33cf;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.16em;
+}
+
+.fulfill-block.is-posters .table-notice {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 600;
+  color: #c5250b;
+}
+
+@media (max-width: 899px) {
+  .fulfill-block.is-posters {
+    width: 100%;
+  }
+}

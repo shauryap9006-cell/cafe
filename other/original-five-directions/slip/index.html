@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><script>/* Makes pow, log and log2 safe on Apple GPUs: the first argument x becomes abs(x) + 1e-20. Source: compat-src.js */
+(function(d){var C=function(t){return" ".repeat(t.length)};function g(t,u){var o=u?t:t.replace(/\\\r?\n/g,C),n="",e=0,i,b,c,l;while(e<o.length){l=o.substr(e,2);if(l=="//")i=(o.indexOf("\n",e)+1||o.length+1)-1;else if(l=="/*")for(b=1,i=e+2;b&&i<o.length;){l=o.substr(i,2);if(l=="*/")b--,i+=2;else if(u&&l=="/*")b++,i+=2;else i++}else{n+=o[e++];continue}n+=" ".repeat(i-e);e=i}if(/\babs\b(?!\s*\()|\bfn\s+abs\b/.test(n))return t;var E=u&&/\benable\b[^;]*\bf16\b/.test(n)?")+1e-7":")+1e-20";var x={},w=[],m=/\b(pow|log2?)\s*\(/g;["pow","log","log2"].forEach(function(s){x[s]=RegExp("\\b(fn|define)\\s+"+s+"\\b|\\w\\s+"+s+"\\s*\\([^()]*\\)\\s*\\{|\\b"+s+"\\s*\\(\\s*(const|in|out|inout|highp|mediump|lowp|float|u?int|bool|[iub]?vec\\d|mat\\d\\w*)\\b\\s*[\\w,)]").test(n)});e:while(c=m.exec(n)){if(x[c[1]]||n.charCodeAt(c.index-1)>127)continue;var h=m.lastIndex,a=[],f=[],r;var G=/^\s*#/.test(n.slice(n.lastIndexOf("\n",c.index)+1,h));for(e=h;;e++){r=n[e];if(!r||r=="#"||G&&r=="\n")continue e;if(/[([{]/.test(r)||r=="<"&&/\b(array|bitcast|vec\d|mat\dx\d)\s*$/.test(n.slice(h,e)))a.push(r);else if(r==">"){if(a[a.length-1]=="<")a.pop()}else if(/[)\]}]/.test(r)){if(!a.length)break;a.pop()}else if(r==","&&!a.length)f.push(e)}var y=f.length?f[0]:e;if(f.length&&!n.slice(f[f.length-1]+1,e).trim())f.pop();if(f.length==(c[1]=="pow")&&n.slice(h,y).trim())w.push([h,"abs("],[y,E])}l="";e=0;w.sort(function(s,O){return s[0]-O[0]}).forEach(function(s){l+=t.slice(e,s[0])+s[1];e=s[0]});return l+t.slice(e)}function p(t,u,o){var n=d[t]&&d[t].prototype,e=n&&n[u];if(e)n[u]=function(){var i=[].slice.call(arguments);try{o(i)}catch(b){}return e.apply(this,i)}}function v(t){if(typeof t[1]=="string")t[1]=g(t[1])}p("WebGLRenderingContext","shaderSource",v);p("WebGL2RenderingContext","shaderSource",v);p("GPUDevice","createShaderModule",function(t){t[0]=Object.create(t[0],{code:{value:g(t[0].code,true),enumerable:true}})})})(self);
+</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Osgood Bakery: Slip</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
