@@ -20,3 +20,6 @@ backend/data/*.db-wal
 *.log
 .DS_Store
 Thumbs.db
+
+# Design archives (kept locally, not tracked in git)
+other/
