@@ -10,29 +10,35 @@ export class HttpError extends Error {
 }
 
 export async function readJsonBody(req, maxBytes = 64 * 1024) {
-  if (req.body !== undefined) {
-    if (Buffer.isBuffer(req.body)) {
-      if (req.body.length > maxBytes) throw new HttpError(413, "Request body too large.");
-      if (!req.body.length) return {};
+  let preParsed;
+  try {
+    preParsed = req.body;
+  } catch {
+    throw new HttpError(400, "Invalid JSON payload.");
+  }
+  if (preParsed !== undefined) {
+    if (Buffer.isBuffer(preParsed)) {
+      if (preParsed.length > maxBytes) throw new HttpError(413, "Request body too large.");
+      if (!preParsed.length) return {};
       try {
-        return JSON.parse(req.body.toString("utf8"));
+        return JSON.parse(preParsed.toString("utf8"));
       } catch {
         throw new HttpError(400, "Invalid JSON payload.");
       }
     }
-    if (typeof req.body === "string") {
-      if (Buffer.byteLength(req.body, "utf8") > maxBytes) {
+    if (typeof preParsed === "string") {
+      if (Buffer.byteLength(preParsed, "utf8") > maxBytes) {
         throw new HttpError(413, "Request body too large.");
       }
-      if (!req.body) return {};
+      if (!preParsed) return {};
       try {
-        return JSON.parse(req.body);
+        return JSON.parse(preParsed);
       } catch {
         throw new HttpError(400, "Invalid JSON payload.");
       }
     }
-    if (typeof req.body === "object" && req.body !== null) {
-      return req.body;
+    if (typeof preParsed === "object" && preParsed !== null) {
+      return preParsed;
     }
     return {};
   }
