@@ -35,6 +35,16 @@ export function formatHour(minutes) {
   return m ? `${h}:${String(m).padStart(2, "0")}` : String(h);
 }
 
+export function formatHourAmPm(minutes) {
+  const h24 = Math.floor(minutes / 60) % 24;
+  return `${formatHour(minutes)} ${h24 >= 12 ? "PM" : "AM"}`;
+}
+
+export function formatTimeAmPm(minutes) {
+  const h24 = Math.floor(minutes / 60) % 24;
+  return `${formatTime(minutes)} ${h24 >= 12 ? "PM" : "AM"}`;
+}
+
 export function joinList(list, conj = "and") {
   if (list.length < 2) return list.join("");
   return `${list.slice(0, -1).join(", ")} ${conj} ${list[list.length - 1]}`;
@@ -51,7 +61,7 @@ export function formatDaysSummary(product) {
   return joinList(product.days.map((d) => WEEKDAYS[d]));
 }
 
-export function formatOpenDays(closedWeekdays = [1]) {
+export function formatOpenDays(closedWeekdays = []) {
   const closed = new Set(Array.isArray(closedWeekdays) ? closedWeekdays : []);
   if (closed.size === 0) return "Every day";
   if (closed.size >= 7) return "By pre-order";
@@ -73,7 +83,7 @@ export function formatOpenDays(closedWeekdays = [1]) {
   return joinList(open.map((d) => WEEKDAYS[d]));
 }
 
-export function formatClosedNotice(closedWeekdays = [1]) {
+export function formatClosedNotice(closedWeekdays = []) {
   const closed = Array.isArray(closedWeekdays) ? closedWeekdays : [];
   if (!closed.length) return "Open seven days a week.";
   return `Closed ${joinList(closed.map((d) => `${WEEKDAYS[d]}s`))}.`;
@@ -118,7 +128,7 @@ export function formatCutoffLabel(pickupDay, cutoffMin, todayKey) {
 
 export function formatStatusText(status) {
   if (!status) return "";
-  if (status.open) return `Open now, until ${formatTime(status.min)}`;
+  if (status.open) return `Open now, until ${formatTimeAmPm(status.min)}`;
   const prefix = status.when === "today" || status.when === "tomorrow" ? "" : "on ";
-  return `Closed now, open ${prefix}${status.when} at ${formatHour(status.min)}`;
+  return `Closed now, open ${prefix}${status.when} at ${formatHourAmPm(status.min)}`;
 }

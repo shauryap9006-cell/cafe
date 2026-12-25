@@ -9,7 +9,10 @@ async function getReadyHandler() {
     readyPromise = (async () => {
       const db = openDatabase();
       await initSchema(db);
-      await seedDatabase(db, { quiet: true });
+      const seeded = await db.get("SELECT 1 AS ok FROM shop_settings WHERE id = 1");
+      if (!seeded) {
+        await seedDatabase(db, { quiet: true });
+      }
       return createRequestHandler({ db, quiet: false });
     })().catch((err) => {
       // Allow subsequent requests to retry initialization if a transient error occurred

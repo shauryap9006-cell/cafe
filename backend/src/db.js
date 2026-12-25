@@ -30,7 +30,12 @@ export function openDatabase(connectionString = process.env.DATABASE_URL_POOLED 
   if (!connectionString) {
     throw new Error("DATABASE_URL environment variable is required.");
   }
-  const pool = new Pool({ connectionString });
+  const pool = new Pool({
+    connectionString,
+    connectionTimeoutMillis: 8000,
+    idleTimeoutMillis: 15000,
+    query_timeout: 15000,
+  });
   // Safe no-op outside Vercel; closes idle connections before serverless instance suspension
   attachDatabasePool(pool);
 
@@ -53,11 +58,11 @@ const SCHEMA_SQL = `
     email TEXT NOT NULL DEFAULT '',
     timezone TEXT NOT NULL DEFAULT 'UTC',
     currency TEXT NOT NULL DEFAULT 'USD',
-    open_min INTEGER NOT NULL DEFAULT 420,
-    close_min INTEGER NOT NULL DEFAULT 840,
+    open_min INTEGER NOT NULL DEFAULT 600,
+    close_min INTEGER NOT NULL DEFAULT 1320,
     slot_interval_min INTEGER NOT NULL DEFAULT 30,
     default_slot_capacity INTEGER NOT NULL DEFAULT 6,
-    closed_weekdays_json TEXT NOT NULL DEFAULT '[1]',
+    closed_weekdays_json TEXT NOT NULL DEFAULT '[]',
     holiday_dates_json TEXT NOT NULL DEFAULT '[]',
     cutoff_min INTEGER NOT NULL DEFAULT 960,
     max_per_item INTEGER NOT NULL DEFAULT 12,
@@ -195,12 +200,37 @@ const SCHEMA_SQL = `
 `;
 
 export async function initSchema(db) {
+  // Fast read-only check avoids DDL and locks on warm/existing databases (safe with Neon PgBouncer)
+  const existing = await db.get("SELECT to_regclass('public.shop_settings') AS tbl");
+  if (existing?.tbl) {
+    // One-time upgrade from the original default Tue–Sun 7–2 schedule to daily 10 AM–10 PM
+    const migrated = await db.run(
+      `UPDATE shop_settings
+       SET open_min = 600, close_min = 1320, closed_weekdays_json = '[]', updated_at = $1
+       WHERE id = 1 AND open_min = 420 AND close_min = 840 AND closed_weekdays_json = '[1]'`,
+      [new Date().toISOString()],
+    );
+    if (migrated.rowCount > 0) {
+      await db.run(
+        `UPDATE products
+         SET days_json = '[0,1,2,3,4,5,6]'
+         WHERE days_json = '[2,3,4,5,6,0]'`,
+      );
+    }
+    return;
+  }
+
   const client = await db.pool.connect();
   try {
-    await client.query("SELECT pg_advisory_lock($1)", [INIT_ADVISORY_LOCK_ID]);
+    await client.query("BEGIN");
+    // Transaction-scoped advisory lock is automatically released on COMMIT/ROLLBACK (PgBouncer-safe)
+    await client.query("SELECT pg_advisory_xact_lock($1)", [INIT_ADVISORY_LOCK_ID]);
     await client.query(SCHEMA_SQL);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
   } finally {
-    await client.query("SELECT pg_advisory_unlock($1)", [INIT_ADVISORY_LOCK_ID]).catch(() => {});
     client.release();
   }
 }

@@ -1,6 +1,4 @@
 .osgood-loader {
-  --orb-r: clamp(136px, 34vmin, 272px);
-  --chip-s: clamp(46px, 8.8vmin, 78px);
   position: fixed;
   inset: 0;
   z-index: 9999;
@@ -9,333 +7,140 @@
   overflow: hidden;
   background-color: #1a53c4;
   background-image:
-    radial-gradient(circle at 50% 50%, rgba(44, 107, 230, 0.65) 0%, rgba(26, 83, 196, 0) 58%),
-    radial-gradient(rgba(255, 255, 255, 0.14) 1.25px, transparent 1.25px);
-  background-size: 100% 100%, 22px 22px;
+    radial-gradient(circle at 50% 50%, rgba(46, 109, 232, 0.5) 0%, rgba(26, 83, 196, 0) 68%),
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+  background-size: 100% 100%, 24px 24px;
   color: #fff;
-  font-family: Archivo, system-ui, -apple-system, sans-serif;
-  transition: opacity 0.56s cubic-bezier(0.22, 1, 0.36, 1);
+  font-family: Park, Archivo, system-ui, -apple-system, sans-serif;
+  transition: opacity 0.48s cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity;
 }
 
 .osgood-loader.is-zoom {
   opacity: 0;
   pointer-events: none;
-  transition-delay: 0.18s;
+  transition-delay: 0.22s;
 }
 
-/* Corner poster stamps — ties the preloader directly to Osgood's Posters direction */
-.ol-stamp {
+/* Full-bleed floating bakery spread — completely borderless RGBA photos from /img/trays.webp */
+.ol-field {
   position: absolute;
-  font-family: Barlow, Archivo, sans-serif;
-  font-weight: 600;
-  font-size: clamp(11px, 1.45vmin, 13px);
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: rgba(255, 255, 255, 0.72);
-  user-select: none;
-  transition: opacity 0.32s ease;
-}
-
-.ol-stamp-tl {
-  top: max(18px, env(safe-area-inset-top));
-  left: max(20px, env(safe-area-inset-left));
-}
-
-.ol-stamp-tr {
-  top: max(18px, env(safe-area-inset-top));
-  right: max(20px, env(safe-area-inset-right));
-}
-
-.osgood-loader.is-zoom .ol-stamp,
-.osgood-loader.is-zoom .ol-hud {
-  opacity: 0;
-}
-
-/* Stage wrapper that zooms cleanly through the ring when revealing the site */
-.ol-stage {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  transform: scale(1);
-  transition: transform 0.76s cubic-bezier(0.68, -0.06, 0.22, 1);
-  will-change: transform;
-}
-
-.osgood-loader.is-zoom .ol-stage {
-  transform: scale(1.18);
-}
-
-/* Outer dashed poster seal ring that locks in once items form the circle */
-.ol-guide {
-  position: absolute;
-  width: calc(var(--orb-r) * 2);
-  height: calc(var(--orb-r) * 2);
-  border-radius: 50%;
-  border: 2px dashed rgba(255, 255, 255, 0.22);
-  transform: scale(0.92);
-  opacity: 0;
-  transition:
-    transform 0.7s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.55s ease,
-    border-color 0.4s ease;
+  inset: 0;
   pointer-events: none;
+  overflow: hidden;
 }
 
-.osgood-loader.is-circle .ol-guide {
-  transform: scale(1);
-  opacity: 1;
-  border-color: rgba(255, 201, 31, 0.65);
-}
-
-.osgood-loader.is-zoom .ol-guide {
-  transform: scale(2.8);
-  opacity: 0;
-  transition:
-    transform 0.72s cubic-bezier(0.55, 0.02, 0.25, 1),
-    opacity 0.42s ease 0.14s;
-}
-
-/* Rotating orbit plane */
-.ol-orbit {
-  position: absolute;
-  width: 0;
-  height: 0;
-  left: 50%;
-  top: 50%;
-  animation: ol-spin 11s linear infinite;
-  transition: transform 0.72s cubic-bezier(0.55, 0.02, 0.25, 1);
-  will-change: transform;
-}
-
-.osgood-loader.is-zoom .ol-orbit {
-  animation-play-state: paused;
-}
-
-/* Each spoke rotates to its even angle around the circle */
-.ol-spoke {
+.ol-item {
   position: absolute;
   left: 0;
   top: 0;
-  width: 0;
-  height: 0;
-  transform: rotate(var(--a));
-}
-
-/* Arm carries the item from its scattered constellation radius -> exact circle radius -> zoom past viewport */
-.ol-arm {
-  position: absolute;
-  left: 0;
-  top: 0;
-  transform:
-    translateY(calc(-1 * var(--orb-r) * var(--rs)))
-    rotate(calc(-1 * var(--a)));
-  transition: transform 0.72s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
-}
-
-.osgood-loader.is-circle .ol-arm {
-  transform:
-    translateY(calc(-1 * var(--orb-r)))
-    rotate(calc(-1 * var(--a)));
-}
-
-.osgood-loader.is-zoom .ol-arm {
-  transform:
-    translateY(calc(-1 * max(115vmax, 980px)))
-    rotate(calc(-1 * var(--a)))
-    scale(2.4);
-  transition: transform 0.76s cubic-bezier(0.58, 0, 0.22, 1);
-}
-
-/* Counter-spin keeps every bakery item upright while revolving */
-.ol-counter {
-  position: relative;
-  display: grid;
-  place-items: center;
-  margin-left: calc(var(--chip-s) * -0.5);
-  margin-top: calc(var(--chip-s) * -0.5);
-  width: var(--chip-s);
-  height: var(--chip-s);
-  animation: ol-unspin 11s linear infinite;
-  will-change: transform;
-}
-
-.osgood-loader.is-zoom .ol-counter {
-  animation-play-state: paused;
-}
-
-/* Rounded Risograph poster chip framing each cut-out bakery photograph */
-.ol-chip {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  border-radius: 26%;
-  background: var(--bg, #ffc91f);
-  border: 2.5px solid #1a1418;
-  box-shadow: 3px 4px 0 #1a1418;
-  transform: rotate(var(--tilt, 0deg)) scale(0.01);
-  opacity: 0;
-  animation: ol-pop 0.56s cubic-bezier(0.22, 1.35, 0.42, 1) var(--d, 0ms) forwards;
-  transition:
-    transform 0.56s cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 0.42s ease,
-    border-radius 0.52s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.osgood-loader.is-circle .ol-chip {
-  border-radius: 50%;
-  transform: rotate(0deg) scale(1.06);
-  box-shadow: 2px 3px 0 #1a1418;
-}
-
-/* Cut-out bakery sprite straight from /img/trays.webp atlas */
-.ol-sprite {
   display: block;
-  width: var(--sw, 86%);
   background-image: url("/img/trays.webp");
   background-repeat: no-repeat;
-  filter: drop-shadow(0 3px 4px rgba(10, 18, 48, 0.36));
-  transform: rotate(var(--itilt, 0deg)) scale(0.4);
-  opacity: 0;
-  transition: opacity 0.32s ease, transform 0.44s cubic-bezier(0.22, 1.32, 0.44, 1);
-  pointer-events: none;
-}
-
-.osgood-loader.has-sprite .ol-sprite {
-  opacity: 1;
-  transform: rotate(var(--itilt, 0deg)) scale(1);
-}
-
-/* Subtle fallback silhouette dot before trays.webp finishes decoding */
-.ol-chip-dot {
-  position: absolute;
-  width: 34%;
-  height: 34%;
-  border-radius: 50%;
-  background: rgba(26, 20, 24, 0.18);
-  transition: opacity 0.25s ease;
-}
-
-.osgood-loader.has-sprite .ol-chip-dot {
+  background-color: transparent;
+  border: 0;
+  box-shadow: none;
+  filter: drop-shadow(0 16px 22px rgba(4, 15, 52, 0.42));
+  transform-origin: center center;
+  will-change: transform, opacity;
+  contain: layout style;
   opacity: 0;
 }
 
-/* Centerpiece Osgood wordmark + circular poster micro-type */
-.ol-center {
+/* Soft invisible cobalt vignette right behind Osgood so copy stays razor-legible with zero hard box */
+.ol-cushion {
   position: relative;
   z-index: 2;
-  display: grid;
-  place-items: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
-  transition: transform 0.72s cubic-bezier(0.58, 0, 0.22, 1), opacity 0.42s ease 0.16s;
+  padding: clamp(28px, 6vmin, 56px) clamp(36px, 8vmin, 72px);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(26, 83, 196, 0.92) 0%,
+    rgba(26, 83, 196, 0.62) 52%,
+    rgba(26, 83, 196, 0) 78%
+  );
+  pointer-events: none;
+  transform: scale(1);
+  transition:
+    transform 0.72s cubic-bezier(0.62, 0.02, 0.22, 1),
+    opacity 0.42s ease 0.12s;
   will-change: transform, opacity;
 }
 
-.osgood-loader.is-circle .ol-center {
-  transform: scale(1.05);
+.osgood-loader.is-ready .ol-cushion {
+  transform: scale(1.04);
 }
 
-.osgood-loader.is-zoom .ol-center {
-  transform: scale(2.1);
+.osgood-loader.is-zoom .ol-cushion {
+  transform: scale(1.22);
   opacity: 0;
-}
-
-.ol-ring-svg {
-  position: absolute;
-  width: calc(var(--orb-r) * 1.34);
-  height: calc(var(--orb-r) * 1.34);
-  animation: ol-unspin 32s linear infinite;
-  opacity: 0.78;
-  pointer-events: none;
-  transition: opacity 0.35s ease;
-}
-
-.ol-ring-svg text {
-  font-family: Barlow, Archivo, sans-serif;
-  font-weight: 600;
-  font-size: 11px;
-  letter-spacing: 0.24em;
-  fill: #d6e4ff;
-}
-
-.osgood-loader.is-circle .ol-ring-svg text {
-  fill: #ffc91f;
 }
 
 .ol-wordmark {
   font-family: "Bagel Fat One", Park, Archivo, system-ui, sans-serif;
-  font-size: clamp(46px, 9.5vmin, 86px);
+  font-size: clamp(50px, 10vmin, 104px);
+  font-weight: 400;
   line-height: 0.92;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: #fff;
-  text-shadow:
-    0.055em 0.055em 0 #1a1418,
-    0.1em 0.1em 0 rgba(255, 74, 46, 0.85);
+  text-shadow: 0 12px 30px rgba(6, 18, 60, 0.38);
 }
 
-.ol-sub {
-  margin-top: 8px;
-  font-family: Barlow, Archivo, sans-serif;
-  font-size: clamp(11px, 1.5vmin, 13.5px);
+.ol-tagline {
+  margin-top: 10px;
+  font-family: Barlow, Park, Archivo, sans-serif;
+  font-size: clamp(12px, 1.55vmin, 14.5px);
   font-weight: 600;
   letter-spacing: 0.22em;
   text-transform: uppercase;
-  color: #ffc91f;
-  text-shadow: 0 2px 0 rgba(26, 20, 24, 0.45);
+  color: rgba(255, 255, 255, 0.86);
 }
 
-/* Bottom status bar + percentage + optional slow-network Skip */
-.ol-hud {
-  position: absolute;
-  left: 50%;
-  bottom: max(26px, env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  width: min(260px, 74vw);
-  transition: opacity 0.3s ease;
-}
-
-.ol-track {
-  width: 100%;
-  height: 3px;
+/* Minimal hairline progress bar locked directly beneath the wordmark */
+.ol-progress {
+  margin-top: 18px;
+  width: clamp(104px, 18vmin, 152px);
+  height: 2.5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.22);
   overflow: hidden;
 }
 
-.ol-fill {
+.ol-progress-fill {
   width: 100%;
   height: 100%;
   background: #ffc91f;
   transform-origin: left center;
-  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.28s ease;
 }
 
-.ol-meta {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  color: rgba(255, 255, 255, 0.88);
+.osgood-loader.is-ready .ol-progress-fill {
+  background: #fff;
+}
+
+.ol-status {
+  margin: 10px 0 0;
+  font-family: Park, Archivo, sans-serif;
+  font-size: 13px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.78);
   font-variant-numeric: tabular-nums;
 }
 
 .ol-skip {
-  margin-top: 2px;
-  font-size: 12px;
-  font-weight: 500;
+  position: absolute;
+  left: 50%;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 3;
+  font-family: Park, Archivo, sans-serif;
+  font-size: 12.5px;
   color: rgba(255, 255, 255, 0.72);
   text-decoration: underline;
-  text-underline-offset: 0.22em;
+  text-underline-offset: 0.24em;
   cursor: pointer;
 }
 
@@ -343,59 +148,14 @@
   color: #fff;
 }
 
-@keyframes ol-spin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(360deg); }
-}
-
-@keyframes ol-unspin {
-  from { transform: rotate(0deg); }
-  to { transform: rotate(-360deg); }
-}
-
-@keyframes ol-pop {
-  from {
-    opacity: 0;
-    transform: rotate(var(--tilt, 0deg)) scale(0.15);
-  }
-  to {
-    opacity: 1;
-    transform: rotate(var(--tilt, 0deg)) scale(1);
-  }
-}
-
-@media (max-width: 560px) {
-  .osgood-loader {
-    --orb-r: clamp(128px, 38vw, 178px);
-    --chip-s: clamp(40px, 11.4vw, 52px);
-  }
-  .ol-chip {
-    border-width: 2px;
-    box-shadow: 2px 3px 0 #1a1418;
-  }
-  .ol-ring-svg {
-    display: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .ol-orbit,
-  .ol-counter,
-  .ol-ring-svg {
-    animation: none;
-  }
-  .ol-chip {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-  .osgood-loader.is-zoom .ol-stage,
-  .osgood-loader.is-zoom .ol-arm,
-  .osgood-loader.is-zoom .ol-center,
-  .osgood-loader.is-zoom .ol-guide {
-    transform: none;
-  }
-  .osgood-loader {
+  .osgood-loader,
+  .ol-cushion,
+  .ol-progress-fill {
     transition: opacity 0.2s linear;
+  }
+  .osgood-loader.is-ready .ol-cushion,
+  .osgood-loader.is-zoom .ol-cushion {
+    transform: none;
   }
 }

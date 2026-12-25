@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "preact/hooks";
-import { formatHour, formatMoney, formatOpenDays, joinList } from "../../lib/format.js";
+import { formatHourAmPm, formatMoney, formatOpenDays, joinList } from "../../lib/format.js";
 import { findNextDayForProduct } from "../../store.js";
 import { fitFont, posterBlockReason, POSTERS, textWidth } from "./postersCatalog.jsx";
 
@@ -60,7 +60,7 @@ export function AllPostersSheet({ store, W, H, onPick, onClose }) {
           {narrow && (
             <>
               <br />
-              {formatOpenDays(store.shop.closed)}, {formatHour(store.shop.open)} to {formatHour(store.shop.close)}.
+              {formatOpenDays(store.shop.closed)}, {formatHourAmPm(store.shop.open)} to {formatHourAmPm(store.shop.close)}.
             </>
           )}
         </span>

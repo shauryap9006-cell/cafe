@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { SeatPickerModal } from "../components/SeatPickerModal.jsx";
 import {
   formatCutoffLabel,
-  formatHour,
+  formatHourAmPm,
   formatMoney,
   formatOpenDays,
   formatStatusText,
@@ -181,7 +181,7 @@ export function TraysView({ store, drawerSignal }) {
               ))}
             </fieldset>
             <p>
-              {formatOpenDays(store.shop.closed)}, {formatHour(store.shop.open)} to {formatHour(store.shop.close)}
+              {formatOpenDays(store.shop.closed)}, {formatHourAmPm(store.shop.open)} to {formatHourAmPm(store.shop.close)}
               <br />
               <b>{formatStatusText(store.status)}</b>
             </p>
@@ -220,7 +220,13 @@ export function TraysView({ store, drawerSignal }) {
             </nav>
           )}
 
-          {orderedIds.length === 0 ? (
+          {store.products.length === 0 ? (
+            store.menuStatus === "loading" ? (
+              <p class="lost" role="status">
+                Loading live tray counts&hellip;
+              </p>
+            ) : null
+          ) : orderedIds.length === 0 ? (
             <div class="empty-filter">
               <p>No items match that dietary filter.</p>
               <button onClick={() => setFilterId("all")}>Show all items</button>
@@ -311,8 +317,10 @@ export function TraysView({ store, drawerSignal }) {
               />
             ) : (
               <p class="terms">
-                Orders for {currentDay?.name} close at{" "}
-                {formatCutoffLabel(currentDay, store.shop.cutoff, store.todayKey)}. You pay at the counter.
+                {currentDay
+                  ? `Orders for ${currentDay.name} close at ${formatCutoffLabel(currentDay, store.shop.cutoff, store.todayKey)}. `
+                  : ""}
+                You pay at the counter.
               </p>
             )}
           </div>

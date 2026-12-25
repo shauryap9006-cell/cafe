@@ -1,30 +1,56 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { ATLAS } from "../lib/traysLayout.js";
 import "./preloader.css";
 
 const MAX_WAIT_MS = 9000;
-const SHOW_SKIP_MS = 3200;
-const MIN_REVOLVE_MS = 950;
-const CIRCLE_HOLD_MS = 760;
+const SHOW_SKIP_MS = 3500;
+const MIN_SHOW_MS = 1450;
+const READY_HOLD_MS = 420;
 const ZOOM_EXIT_MS = 780;
 
-// All 15 bakery items pulled straight from the shared /img/trays.webp atlas + Posters PALETTE
-const ORBIT_ITEMS = [
-  { id: "country", key: "country-1", bg: "#ff4a2e", rs: 0.88, tilt: -8, itilt: 0, sw: "92%" },
-  { id: "croissant", key: "croissant-1", bg: "#ffc91f", rs: 1.18, tilt: 7, itilt: -12, sw: "102%" },
-  { id: "cardamom", key: "cardamom-1", bg: "#ff9fcd", rs: 0.94, tilt: -6, itilt: 8, sw: "86%" },
-  { id: "danish", key: "danish-1", bg: "#9fe6c6", rs: 1.24, tilt: 9, itilt: -6, sw: "88%" },
-  { id: "baguette", key: "baguette-1", bg: "#ffffff", rs: 1.04, tilt: -5, itilt: -30, sw: "120%" },
-  { id: "pistachio", key: "pistachio-1", bg: "#007a55", rs: 0.86, tilt: 8, itilt: 10, sw: "88%" },
-  { id: "milk", key: "milk-1", bg: "#ffc91f", rs: 1.15, tilt: -9, itilt: -8, sw: "98%" },
-  { id: "focaccia", key: "focaccia-1", bg: "#ff4a2e", rs: 1.26, tilt: 6, itilt: 6, sw: "90%" },
-  { id: "handpie", key: "handpie-1", bg: "#9fe6c6", rs: 0.92, tilt: -7, itilt: -10, sw: "102%" },
-  { id: "cookie", key: "cookie-1", bg: "#ff9fcd", rs: 1.16, tilt: 10, itilt: 4, sw: "84%" },
-  { id: "lemon", key: "lemon-1", bg: "#2a33cf", rs: 0.96, tilt: -6, itilt: 0, sw: "88%" },
-  { id: "tart", key: "tart-1", bg: "#ffffff", rs: 1.22, tilt: 7, itilt: -4, sw: "88%" },
-  { id: "chocolate", key: "chocolate-1", bg: "#ffc91f", rs: 0.9, tilt: -8, itilt: 6, sw: "88%" },
-  { id: "rye", key: "rye-1", bg: "#007a55", rs: 1.18, tilt: 6, itilt: -14, sw: "104%" },
-  { id: "challah", key: "challah-1", bg: "#ff4a2e", rs: 1.02, tilt: -7, itilt: -16, sw: "106%" },
+// 30 distinct real bakery photos from /img/trays.webp (-1, -2, -3 variants), art-directed edge-to-edge
+// Positions (x, y) are viewport percentages; center pocket around (50, 50) stays clean for Osgood.
+// `w` is desktop vw width (auto-boosted on portrait mobile). `depth` drives fly-in timing & exit parallax.
+const SPREAD_ITEMS = [
+  // Top band
+  { key: "baguette-1", x: 19, y: 8, w: 23, rot: -10, depth: 1.05, delay: 0.04 },
+  { key: "country-1", x: 37, y: 11, w: 11.2, rot: -14, depth: 1.15, delay: 0.1 },
+  { key: "croissant-2", x: 52, y: 12, w: 10.6, rot: 16, depth: 0.95, delay: 0.16 },
+  { key: "focaccia-1", x: 66, y: 9, w: 9.6, rot: -8, depth: 1.0, delay: 0.08 },
+  { key: "challah-1", x: 82, y: 11, w: 15.8, rot: 14, depth: 1.12, delay: 0.14 },
+  { key: "country-3", x: 96, y: 6, w: 10.8, rot: 22, depth: 0.92, delay: 0.22 },
+
+  // Upper-mid band
+  { key: "danish-1", x: 6, y: 24, w: 8.6, rot: -18, depth: 0.96, delay: 0.12 },
+  { key: "milk-1", x: 21, y: 27, w: 11.6, rot: 11, depth: 1.1, delay: 0.06 },
+  { key: "pistachio-2", x: 35, y: 29, w: 7.4, rot: -12, depth: 0.88, delay: 0.2 },
+  { key: "cookie-3", x: 49, y: 27, w: 6.4, rot: -10, depth: 0.85, delay: 0.24 },
+  { key: "cookie-1", x: 63, y: 27, w: 6.8, rot: 19, depth: 0.9, delay: 0.18 },
+  { key: "tart-1", x: 77, y: 29, w: 11.2, rot: -9, depth: 1.16, delay: 0.08 },
+  { key: "cardamom-2", x: 95, y: 23, w: 7.6, rot: 24, depth: 0.94, delay: 0.26 },
+
+  // Center flanks framing Osgood tightly
+  { key: "croissant-3", x: 5, y: 38, w: 9.8, rot: -32, depth: 0.98, delay: 0.28 },
+  { key: "rye-1", x: 8, y: 54, w: 14.5, rot: -74, depth: 1.08, delay: 0.06 },
+  { key: "lemon-1", x: 24, y: 49, w: 11.0, rot: 12, depth: 1.18, delay: 0.12 },
+  { key: "chocolate-1", x: 76, y: 50, w: 11.0, rot: -11, depth: 1.18, delay: 0.1 },
+  { key: "rye-2", x: 92, y: 42, w: 14.2, rot: 72, depth: 1.08, delay: 0.16 },
+  { key: "handpie-1", x: 92, y: 63, w: 11.6, rot: -26, depth: 1.04, delay: 0.22 },
+
+  // Lower-mid band
+  { key: "cookie-2", x: 19, y: 69, w: 7.0, rot: -22, depth: 0.88, delay: 0.2 },
+  { key: "challah-2", x: 32, y: 74, w: 15.2, rot: -14, depth: 1.12, delay: 0.08 },
+  { key: "croissant-1", x: 48, y: 74, w: 11.2, rot: 8, depth: 1.0, delay: 0.16 },
+  { key: "cardamom-1", x: 63, y: 72, w: 7.8, rot: -16, depth: 0.92, delay: 0.24 },
+  { key: "milk-2", x: 76, y: 72, w: 11.4, rot: 15, depth: 1.08, delay: 0.14 },
+
+  // Bottom band
+  { key: "focaccia-2", x: 6, y: 79, w: 9.8, rot: 14, depth: 0.96, delay: 0.18 },
+  { key: "pistachio-1", x: 18, y: 90, w: 7.6, rot: 22, depth: 0.9, delay: 0.26 },
+  { key: "country-2", x: 38, y: 92, w: 11.8, rot: 16, depth: 1.15, delay: 0.04 },
+  { key: "danish-2", x: 56, y: 90, w: 8.6, rot: -16, depth: 0.96, delay: 0.2 },
+  { key: "baguette-2", x: 79, y: 90, w: 24, rot: -11, depth: 1.06, delay: 0.06 },
+  { key: "handpie-2", x: 95, y: 84, w: 10.6, rot: 26, depth: 0.98, delay: 0.12 },
 ];
 
 function getAtlasSpriteCss(atlasKey) {
@@ -63,42 +89,44 @@ function waitForFonts() {
   ]);
 }
 
+const easeOutBackSoft = (t) => {
+  const c1 = 1.1;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+};
+const easeInCubic = (t) => t * t * t;
+
 export function Preloader({ menuStatus, view, onDone }) {
   const [fontsDone, setFontsDone] = useState(false);
   const [spriteDone, setSpriteDone] = useState(false);
   const [minElapsed, setMinElapsed] = useState(false);
   const [showSkip, setShowSkip] = useState(false);
   const [forcedExit, setForcedExit] = useState(false);
-  const [phase, setPhase] = useState("revolve"); // "revolve" -> "circle" -> "zoom" -> "gone"
+  const [phase, setPhase] = useState("gather"); // "gather" -> "ready" -> "zoom" -> "gone"
+
+  const itemRefs = useRef([]);
+  const phaseRef = useRef("gather");
+  const spriteReadyRef = useRef(false);
+  const zoomAtRef = useRef(0);
 
   const menuDone = menuStatus === "ready" || menuStatus === "error";
   const reducedMotion =
     typeof window !== "undefined" &&
     window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
 
+  phaseRef.current = phase;
+  spriteReadyRef.current = spriteDone;
+
   useEffect(() => {
-    // Seamlessly replace the instant HTML boot screen
     document.getElementById("boot-loader")?.remove();
 
     let alive = true;
-    waitForFonts().then(() => {
-      if (alive) setFontsDone(true);
-    });
-    preloadImage("/img/trays.webp").then(() => {
-      if (alive) setSpriteDone(true);
-    });
+    waitForFonts().then(() => alive && setFontsDone(true));
+    preloadImage("/img/trays.webp").then(() => alive && setSpriteDone(true));
 
-    const minTimer = setTimeout(() => {
-      if (alive) setMinElapsed(true);
-    }, reducedMotion ? 150 : MIN_REVOLVE_MS);
-
-    const skipTimer = setTimeout(() => {
-      if (alive) setShowSkip(true);
-    }, SHOW_SKIP_MS);
-
-    const capTimer = setTimeout(() => {
-      if (alive) setForcedExit(true);
-    }, MAX_WAIT_MS);
+    const minTimer = setTimeout(() => alive && setMinElapsed(true), reducedMotion ? 160 : MIN_SHOW_MS);
+    const skipTimer = setTimeout(() => alive && setShowSkip(true), SHOW_SKIP_MS);
+    const capTimer = setTimeout(() => alive && setForcedExit(true), MAX_WAIT_MS);
 
     return () => {
       alive = false;
@@ -108,21 +136,135 @@ export function Preloader({ menuStatus, view, onDone }) {
     };
   }, []);
 
+  // Single 60/120fps rAF loop: fly in from all screen edges -> soft living flat-lay -> zoom out past edges
+  useEffect(() => {
+    let raf = 0;
+    let vw = window.innerWidth;
+    let vh = window.innerHeight;
+    let spriteShownAt = 0;
+    let layoutCache = [];
+
+    const computeLayout = () => {
+      vw = window.innerWidth;
+      vh = window.innerHeight;
+      const mobile = vw < 640;
+      const boost = mobile ? 1.55 : 1;
+      const maxEdgePush = Math.max(vw, vh) * 0.42 + 240;
+
+      layoutCache = SPREAD_ITEMS.map((item, i) => {
+        const tx = (item.x / 100) * vw;
+        const ty = (item.y / 100) * vh;
+
+        // Push outward past the nearest viewport edge so every item enters from outside its own direction
+        const dx = item.x - 50;
+        const dy = item.y - 50;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = dx / len;
+        const ny = dy / len;
+
+        const wPx = Math.min(vw * (mobile ? 0.46 : 0.3), (item.w * boost * vw) / 100);
+        const el = itemRefs.current[i];
+        if (el) el.style.width = `${wPx.toFixed(1)}px`;
+
+        return {
+          tx,
+          ty,
+          ox: nx * maxEdgePush,
+          oy: ny * maxEdgePush,
+          spinIn: (i % 2 === 0 ? 1 : -1) * (18 + (i % 5) * 6),
+        };
+      });
+    };
+
+    computeLayout();
+    window.addEventListener("resize", computeLayout, { passive: true });
+
+    const tick = (now) => {
+      const curPhase = phaseRef.current;
+      if (spriteReadyRef.current && !spriteShownAt) {
+        spriteShownAt = now;
+      }
+      if (curPhase === "zoom" && !zoomAtRef.current) {
+        zoomAtRef.current = now;
+      }
+
+      const zoomP =
+        curPhase === "zoom"
+          ? Math.min(1, (now - zoomAtRef.current) / ZOOM_EXIT_MS)
+          : 0;
+      const zoomEase = reducedMotion ? 0 : easeInCubic(zoomP);
+      const tSec = now / 1000;
+
+      for (let i = 0; i < SPREAD_ITEMS.length; i++) {
+        const el = itemRefs.current[i];
+        const slot = layoutCache[i];
+        if (!el || !slot) continue;
+        const item = SPREAD_ITEMS[i];
+
+        if (!spriteShownAt) {
+          el.style.opacity = "0";
+          continue;
+        }
+
+        const elapsed = (now - spriteShownAt) / 1000 - item.delay;
+        const enterRaw = Math.min(1, Math.max(0, elapsed / (0.68 / item.depth)));
+        const enter = reducedMotion ? 1 : easeOutBackSoft(enterRaw);
+
+        // Soft organic breathing float once landed, calming as zoom takes over
+        const settleFactor = Math.max(0, 1 - zoomP * 2);
+        const driftX = reducedMotion ? 0 : Math.sin(tSec * 0.9 + i * 1.37) * 5 * enterRaw * settleFactor;
+        const driftY = reducedMotion ? 0 : Math.cos(tSec * 0.78 + i * 1.91) * 6 * enterRaw * settleFactor;
+        const driftR = reducedMotion ? 0 : Math.sin(tSec * 0.72 + i * 1.1) * 2.2 * enterRaw * settleFactor;
+
+        // Fly in from edge vector -> rest on spread -> zoom back out with depth parallax
+        const fromX = slot.ox * (1 - enter);
+        const fromY = slot.oy * (1 - enter);
+        const outMult = 1.15 * item.depth;
+        const outX = slot.ox * zoomEase * outMult;
+        const outY = slot.oy * zoomEase * outMult;
+
+        const x = slot.tx + fromX + outX + driftX;
+        const y = slot.ty + fromY + outY + driftY;
+        const rot = item.rot + slot.spinIn * (1 - enter) + driftR + slot.spinIn * 0.35 * zoomEase;
+        const scale =
+          (reducedMotion ? 1 : 0.72 + 0.28 * Math.min(1.06, enter)) *
+          (1 + zoomEase * 1.25 * item.depth);
+
+        const opacity =
+          Math.min(1, enterRaw * 1.45) *
+          (1 - Math.max(0, (zoomP - 0.5) / 0.5));
+
+        el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) rotate(${rot.toFixed(1)}deg) scale(${scale.toFixed(3)})`;
+        el.style.opacity = opacity.toFixed(3);
+      }
+
+      if (curPhase !== "gone") {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", computeLayout);
+    };
+  }, [reducedMotion]);
+
   const assetsReady =
     forcedExit || (menuDone && fontsDone && (spriteDone || view !== "trays") && minElapsed);
 
   useEffect(() => {
-    if (!assetsReady || phase !== "revolve") return;
+    if (!assetsReady || phase !== "gather") return;
     if (reducedMotion) {
       setPhase("zoom");
       return;
     }
-    setPhase("circle");
+    setPhase("ready");
   }, [assetsReady, phase, reducedMotion]);
 
   useEffect(() => {
-    if (phase !== "circle") return;
-    const t = setTimeout(() => setPhase("zoom"), CIRCLE_HOLD_MS);
+    if (phase !== "ready") return;
+    const t = setTimeout(() => setPhase("zoom"), READY_HOLD_MS);
     return () => clearTimeout(t);
   }, [phase]);
 
@@ -133,7 +275,7 @@ export function Preloader({ menuStatus, view, onDone }) {
         setPhase("gone");
         onDone?.();
       },
-      reducedMotion ? 200 : ZOOM_EXIT_MS,
+      reducedMotion ? 220 : ZOOM_EXIT_MS,
     );
     return () => clearTimeout(t);
   }, [phase, onDone, reducedMotion]);
@@ -142,112 +284,61 @@ export function Preloader({ menuStatus, view, onDone }) {
 
   const progress = Math.min(
     1,
-    0.12 +
+    0.1 +
       (fontsDone ? 0.18 : 0) +
-      (menuDone ? 0.35 : 0) +
-      (spriteDone ? 0.25 : 0) +
+      (menuDone ? 0.34 : 0) +
+      (spriteDone ? 0.28 : 0) +
       (assetsReady ? 0.1 : 0),
   );
-  const pct = Math.round(progress * 100);
 
   const statusText =
-    phase === "circle" || phase === "zoom"
+    phase === "ready" || phase === "zoom"
       ? menuStatus === "error"
         ? "Couldn\u2019t reach the oven"
         : "Fresh out of the oven"
-      : !menuDone
-        ? "Checking the ovens\u2026"
-        : !spriteDone
-          ? "Pulling the trays\u2026"
-          : "Gathering the bake\u2026";
+      : !spriteDone
+        ? "Setting out the bake\u2026"
+        : !menuDone
+          ? "Checking the trays\u2026"
+          : "Almost ready\u2026";
 
-  const isCircle = phase === "circle" || phase === "zoom";
+  const isReady = phase === "ready" || phase === "zoom";
   const isZoom = phase === "zoom";
 
   return (
     <div
-      class={`osgood-loader${spriteDone ? " has-sprite" : ""}${isCircle ? " is-circle" : ""}${isZoom ? " is-zoom" : ""}`}
+      class={`osgood-loader${isReady ? " is-ready" : ""}${isZoom ? " is-zoom" : ""}`}
       role="status"
       aria-live="polite"
       aria-label="Loading Osgood Bakery"
     >
-      <span class="ol-stamp ol-stamp-tl" aria-hidden="true">
-        Small-batch bakery
-      </span>
-      <span class="ol-stamp ol-stamp-tr" aria-hidden="true">
-        15 daily bakes
-      </span>
-
-      <div class="ol-stage">
-        <div class="ol-guide" aria-hidden="true" />
-
-        <div class="ol-orbit" aria-hidden="true">
-          {ORBIT_ITEMS.map((item, idx) => {
-            const angle = (idx / ORBIT_ITEMS.length) * 360;
-            return (
-              <div
-                key={item.id}
-                class="ol-spoke"
-                style={{
-                  "--a": `${angle.toFixed(1)}deg`,
-                  "--rs": String(item.rs),
-                  "--tilt": `${item.tilt}deg`,
-                  "--itilt": `${item.itilt}deg`,
-                  "--bg": item.bg,
-                  "--sw": item.sw,
-                  "--d": `${idx * 34}ms`,
-                }}
-              >
-                <div class="ol-arm">
-                  <div class="ol-counter">
-                    <div class="ol-chip">
-                      <span class="ol-chip-dot" />
-                      <span class="ol-sprite" style={getAtlasSpriteCss(item.key)} />
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div class="ol-center">
-          <svg class="ol-ring-svg" viewBox="0 0 240 240" aria-hidden="true">
-            <defs>
-              <path
-                id="ol-text-circle"
-                d="M 120,120 m -92,0 a 92,92 0 1,1 184,0 a 92,92 0 1,1 -184,0"
-              />
-            </defs>
-            <text>
-              <textPath href="#ol-text-circle" startOffset="0%" textLength="562">
-                BREAD • PASTRY • WHOLE CAKES • BAKED FRESH DAILY •
-              </textPath>
-            </text>
-          </svg>
-          <div class="ol-wordmark">Osgood</div>
-          <div class="ol-sub">Bakery &amp; Caf&eacute;</div>
-        </div>
+      <div class="ol-field" aria-hidden="true">
+        {SPREAD_ITEMS.map((item, idx) => (
+          <span
+            key={item.key}
+            ref={(el) => {
+              itemRefs.current[idx] = el;
+            }}
+            class="ol-item"
+            style={getAtlasSpriteCss(item.key)}
+          />
+        ))}
       </div>
 
-      <div class="ol-hud">
-        <div class="ol-track" aria-hidden="true">
-          <div class="ol-fill" style={{ transform: `scaleX(${progress.toFixed(3)})` }} />
+      <div class="ol-cushion">
+        <div class="ol-wordmark">Osgood</div>
+        <div class="ol-tagline">Bread &middot; Pastry &middot; Cakes</div>
+        <div class="ol-progress" aria-hidden="true">
+          <div class="ol-progress-fill" style={{ transform: `scaleX(${progress.toFixed(3)})` }} />
         </div>
-        <div class="ol-meta">
-          <span>{statusText}</span>
-          <span>{pct}%</span>
-        </div>
-        {showSkip && phase === "revolve" && (
-          <button
-            type="button"
-            class="ol-skip"
-            onClick={() => setPhase("zoom")}
-          >
-            Skip intro
-          </button>
-        )}
+        <p class="ol-status">{statusText}</p>
       </div>
+
+      {showSkip && phase === "gather" && (
+        <button type="button" class="ol-skip" onClick={() => setPhase("zoom")}>
+          Skip
+        </button>
+      )}
     </div>
   );
 }

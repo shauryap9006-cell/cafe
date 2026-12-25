@@ -5,7 +5,7 @@ import { hashPassword } from "./lib/auth.js";
 import { BOOKING_WINDOW_DAYS, ensureDailyRows, getProducts, getSettings } from "./lib/catalog.js";
 import { getPickupDays } from "./lib/time.js";
 
-const ALL_OPEN = [2, 3, 4, 5, 6, 0];
+const ALL_OPEN = [0, 1, 2, 3, 4, 5, 6];
 
 export const SEED_PRODUCTS = [
   { id: "country", group: "bread", sort: 1, name: "Country loaf", plural: "country loaves", a: "a country loaf", price: 950, days: ALL_OPEN, out: [420, 660], tray: 8, cool: 55, notice: 0, size: "900 g", keeps: "Keeps four days", about: "A fifth rye, two days in the making, baked dark.", contains: ["wheat", "rye"], w: 23.99, h: 23.54 },
@@ -72,11 +72,11 @@ export async function seedDatabase(db, { adminEmail, adminPassword, quiet = fals
         "",
         tz,
         "USD",
-        420,
-        840,
+        600,
+        1320,
         30,
         6,
-        JSON.stringify([1]),
+        JSON.stringify([]),
         JSON.stringify([]),
         960,
         12,

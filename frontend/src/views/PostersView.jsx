@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   cap,
   formatDaysSummary,
-  formatHour,
+  formatHourAmPm,
   formatMoney,
   formatOpenDays,
   formatStatusText,
@@ -232,7 +232,7 @@ export function PostersView({ store }) {
               </p>
             ) : (
               <p>
-                {formatOpenDays(store.shop.closed)}, {formatHour(store.shop.open)} to {formatHour(store.shop.close)}. {formatStatusText(store.status)}.
+                {formatOpenDays(store.shop.closed)}, {formatHourAmPm(store.shop.open)} to {formatHourAmPm(store.shop.close)}. {formatStatusText(store.status)}.
               </p>
             )}
             <label class="day">
